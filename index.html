@@ -11,13 +11,22 @@
 </head>
 
 <body>
+  <h1 id="top"><span>CUBE Timer</span></h1>
   <div id="pad">
     <div id="scr"></div>
     <div id="time">0.00</div>
     <div>Hold space (or touch) until green, then release</div>
+    <div class="timer-actions" id="timer-actions">
+      <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
+      <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
+        <button id="plus" type="button">+2</button>
+        <button id="dnf" type="button">DNF</button>
+        <button id="del" type="button">Delete</button>
+        <button id="okay" type="button">Okay</button>
+      </div>
+    </div>
   </div>
   <div class="row">
-    <button id="plus">+2 last</button><button id="dnf">DNF last</button><button id="del">Delete last</button>
     <select id="ses" aria-label="Session"></select>
   </div>
   <div class="row">
@@ -93,18 +102,48 @@
     }
     function tick() { $('time').textContent = fmt(performance.now() - start); raf = requestAnimationFrame(tick) }
     addEventListener('keydown', e => {
+      if (e.code === 'Space' && $('timer-actions').contains(e.target)) return;
       if (state === 'run' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) down() }
     });
-    addEventListener('keyup', e => { if (e.code === 'Space' || state === 'stopped') { e.preventDefault(); up() } });
+    addEventListener('keyup', e => {
+      if ($('timer-actions').contains(e.target)) return;
+      if (e.code === 'Space' || state === 'stopped') { e.preventDefault(); up() }
+    });
     $('pad').onpointerdown = down;
     $('pad').onpointerup = $('pad').onpointercancel = up;
 
     // Edit last solve in the current session
     const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
-    function edit(fn) { const x = view().at(-1); if (x) { fn(x); save(); render() } }
+    function edit(fn) {
+      const x = view().at(-1);
+      if (x) { fn(x); $('time').textContent = fmt(val(x)); save(); render() }
+    }
     $('plus').onclick = () => edit(x => x.p = x.p === 2000 ? 0 : 2000);
     $('dnf').onclick = () => edit(x => x.p = x.p < 0 ? 0 : -1);
-    $('del').onclick = () => confirm('Delete the last solve?') && edit(x => solves.splice(solves.indexOf(x), 1));
+    $('del').onclick = () => {
+      const x = view().at(-1);
+      if (x && confirm('Delete the last solve?')) {
+        solves.splice(solves.indexOf(x), 1);
+        $('time').textContent = 'Deleted';
+        save(); render();
+      }
+    };
+    const actions = $('timer-actions'), menu = $('solve-actions'), toggle = $('actions-toggle');
+    const closeActions = () => {
+      actions.classList.remove('open');
+      menu.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    };
+    toggle.onclick = () => {
+      const open = menu.hidden;
+      menu.hidden = !open;
+      actions.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    $('okay').onclick = closeActions;
+    for (const event of ['pointerdown', 'pointerup', 'pointercancel']) {
+      actions.addEventListener(event, e => e.stopPropagation());
+    }
     $('ses').onchange = e => { render(); e.target.blur() };
 
     // Import
@@ -220,7 +259,13 @@
     function draw(id, type, labels, datasets) {
       if (!window.Chart) return;
       charts[id]?.destroy();
-      charts[id] = new Chart($(id), { type, data: { labels, datasets }, options: { animation: false } });
+      Chart.defaults.color = '#f7f9ff';
+      Chart.defaults.borderColor = 'rgba(247, 249, 255, 0.25)';
+      const palette = ['#b8d0ff', '#88b0ff', '#6594fa', '#4779e8', '#2f62d1', '#2049a6'];
+      const colored = datasets.map((dataset, i) => type === 'pie'
+        ? { ...dataset, backgroundColor: palette, borderColor: '#e5edff' }
+        : { ...dataset, backgroundColor: palette[i % palette.length], borderColor: palette[i % palette.length] });
+      charts[id] = new Chart($(id), { type, data: { labels, datasets: colored }, options: { animation: false } });
     }
     const series = (g, label, fn) => ({ label, data: g.map(([, a]) => +(fn(a) / 1000).toFixed(2)) });
     function render() {
