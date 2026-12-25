@@ -1,44 +1,105 @@
-
 const $ = id => document.getElementById(id);
+const root = document.documentElement;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const css = name => getComputedStyle(root).getPropertyValue(name).trim();
 
-// solve: {t: ms, p: 0 | 2000 | -1 (DNF), d: unix ms (0 = unknown), sc: scramble, s: session}
+// solve: {t: ms, p: 0 | 2000 | -1 (DNF), d: unix ms (0 = unknown), sc: scramble, s: session, f: imported file}
 let solves = [];
 let loaded = false, queue = Promise.resolve();
-const fail = text => $('msg').textContent = text;
+let metric = 'solves', period = 'daily';
+let filter = null, penFilter = 'all', selected = null;
+const charts = {};
+const EDGES = [0, 10, 15, 20, 30, 60, Infinity];
+const BUCKETS = ['<10s', '10-15s', '15-20s', '20-30s', '30-60s', '60s+'];
 
+// ---------- Theme ----------
+function setTheme(t, redraw = true) {
+  root.dataset.theme = t;
+  $('theme').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+  try { localStorage.setItem('cube-theme', t) } catch { }
+  if (redraw) render();
+}
+$('theme').onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+
+// ---------- Feedback ----------
+let toastTimer;
+function toast(text, kind = '') {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = 'toast show ' + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+const SYNC = { loading: 'Loading…', saving: 'Saving…', saved: 'Saved', error: 'Not saved' };
+function setSync(state) {
+  const el = $('sync');
+  el.className = 'sync ' + state;
+  el.textContent = SYNC[state];
+}
+
+// ---------- Database ----------
 // saves run one at a time, in order; never save before the database has loaded
 const save = () => {
-  if (!loaded) return fail('Not saved: database not loaded. Export a backup, then refresh.');
+  if (!loaded) return toast('Not saved: database not loaded. Refresh the page.', 'bad');
   const body = JSON.stringify(solves);
+  setSync('saving');
   queue = queue.then(() => fetch('/solves', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }))
-    .then(r => { if (!r.ok) throw 0 }).catch(() => fail('Could not save to the database. Export a backup.'));
+    .then(r => { if (!r.ok) throw 0; setSync('saved') })
+    .catch(() => { setSync('error'); toast('Could not save to the database. Export a backup.', 'bad') });
 };
 
+// ---------- Math and formatting ----------
 const val = x => x.p < 0 ? Infinity : x.t + x.p;
-const fmt = ms => { if (!isFinite(ms)) return 'DNF'; const c = Math.floor(ms / 10), m = Math.floor(c / 6000), s = ((c % 6000) / 100).toFixed(2); return m ? m + ':' + s.padStart(5, '0') : s };
+const fmt = ms => {
+  if (!isFinite(ms)) return 'DNF';
+  const c = Math.floor(ms / 10), m = Math.floor(c / 6000), s = ((c % 6000) / 100).toFixed(2);
+  return m ? m + ':' + s.padStart(5, '0') : s;
+};
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+const sec = ms => isFinite(ms) ? +(ms / 1000).toFixed(2) : null;
+const aoOf = arr => mean(arr.map(val).sort((a, b) => a - b).slice(1, -1));
+const fmtDate = d => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const timeText = x => x.p < 0 ? `DNF <small>(${fmt(x.t)})</small>` : fmt(val(x)) + (x.p === 2000 ? '+' : '');
 
 function scramble() {
-  let out = [], last = [-1, -1];
+  const out = [], last = [-1, -1];
   while (out.length < 20) {
     const f = Math.random() * 6 | 0, axis = f >> 1;
     if (f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
-    last = [f, last[0]];
+    last[1] = last[0]; last[0] = f;
     out.push('UDRLFB'[f] + ['', "'", '2'][Math.random() * 3 | 0]);
   }
   return out.join(' ');
 }
+const newScramble = () => { $('scr').textContent = scramble() };
 
-// Timer
+// Session-filtered view of solves
+const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
+
+function summary(list) {
+  const ok = list.map(val).filter(isFinite);
+  return {
+    solves: String(list.length),
+    best: ok.length ? fmt(Math.min(...ok)) : '-',
+    mean: ok.length ? fmt(mean(ok)) : '-',
+    ao5: list.length < 5 ? '-' : fmt(aoOf(list.slice(-5))),
+    ao12: list.length < 12 ? '-' : fmt(aoOf(list.slice(-12))),
+  };
+}
+
+// ---------- Timer ----------
 let state = 'idle', start, arm, raf;
 const show = c => $('time').className = c;
+
 function down() {
   if (state === 'run') {
     cancelAnimationFrame(raf);
     const t = Math.round(performance.now() - start);
     solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? '3x3' : $('ses').value });
-    $('time').textContent = fmt(t); $('scr').textContent = scramble();
-    state = 'stopped'; save(); render();
+    $('time').textContent = fmt(t);
+    newScramble();
+    state = 'stopped';
+    save(); render();
   } else if (state === 'idle') {
     state = 'hold'; show('hold');
     arm = setTimeout(() => { state = 'ready'; show('ready'); $('time').textContent = '0.00' }, 300);
@@ -46,44 +107,39 @@ function down() {
 }
 
 function up() {
-  clearTimeout(arm); show('');
+  clearTimeout(arm);
+  show('');
   if (state === 'ready') { state = 'run'; start = performance.now(); tick() }
   else if (state !== 'run') state = 'idle';
 }
 
-function tick() { $('time').textContent = fmt(performance.now() - start); raf = requestAnimationFrame(tick) }
+function tick() {
+  $('time').textContent = fmt(performance.now() - start);
+  raf = requestAnimationFrame(tick);
+}
+
+const typing = e => e.target.closest?.('input, select, textarea, dialog');
+const blocked = e => typing(e) || document.querySelector('dialog[open]');
+
 addEventListener('keydown', e => {
   if (e.code === 'Space' && $('timer-actions').contains(e.target)) return;
+  if (blocked(e)) return;
   if (state === 'run' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) down() }
 });
 addEventListener('keyup', e => {
-  if ($('timer-actions').contains(e.target)) return;
+  if ($('timer-actions').contains(e.target) || blocked(e)) return;
   if (e.code === 'Space' || state === 'stopped') { e.preventDefault(); up() }
 });
-$('pad').onpointerdown = down;
-$('pad').onpointerup = $('pad').onpointercancel = up;
 
-// Edit last solve in the current session
-const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
-function edit(fn) {
-  const x = view().at(-1);
-  if (x) {
-    fn(x);
-    $('time').textContent = fmt(val(x)) + (x.p === 2000 ? ' (+2)' : '');
-    save(); render();
-  }
-}
-$('plus').onclick = () => edit(x => x.p = x.p === 2000 ? 0 : 2000);
-$('dnf').onclick = () => edit(x => x.p = x.p < 0 ? 0 : -1);
-$('del').onclick = () => {
-  const x = view().at(-1);
-  if (x && confirm('Delete the last solve?')) {
-    solves.splice(solves.indexOf(x), 1);
-    $('time').textContent = 'Deleted';
-    save(); render();
-  }
-};
+const pad = $('pad');
+pad.onpointerdown = down;
+pad.onpointerup = pad.onpointercancel = up;
+
+// Circular options wheel: stop pointer events from starting the timer
 const actions = $('timer-actions'), menu = $('solve-actions'), toggle = $('actions-toggle');
+for (const ev of ['pointerdown', 'pointerup', 'pointercancel']) {
+  actions.addEventListener(ev, e => e.stopPropagation());
+}
 const closeActions = () => {
   actions.classList.remove('open');
   menu.hidden = true;
@@ -97,24 +153,151 @@ toggle.onclick = () => {
 };
 $('okay').onclick = closeActions;
 menu.addEventListener('keydown', e => {
-  const wedge = e.target.closest('.wedge');
-  if (!wedge) return;
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    wedge.click();
-  } else if (e.key === ' ') {
-    e.preventDefault();
-  }
+  const w = e.target.closest('.wedge');
+  if (!w) return;
+  if (e.key === 'Enter') { e.preventDefault(); w.click() }
+  else if (e.key === ' ') e.preventDefault();
 });
 menu.addEventListener('keyup', e => {
   if (e.key === ' ') e.target.closest('.wedge')?.click();
 });
-for (const event of ['pointerdown', 'pointerup', 'pointercancel']) {
-  actions.addEventListener(event, e => e.stopPropagation());
-}
-$('ses').onchange = e => { render(); e.target.blur() };
 
-// Import
+// ---------- Editing solves ----------
+function edit(fn, msg) {
+  const x = view().at(-1);
+  if (!x) return;
+  fn(x);
+  save(); render();
+  if (msg) toast(msg);
+}
+function removeSolve(x) {
+  solves.splice(solves.indexOf(x), 1);
+  if (selected === x) selected = null;
+  save(); render();
+  toast('Solve deleted');
+}
+$('plus').onclick = () => edit(x => x.p = x.p === 2000 ? 0 : 2000, 'Toggled +2');
+$('dnf').onclick = () => edit(x => x.p = x.p < 0 ? 0 : -1, 'Toggled DNF');
+$('del').onclick = () => { const x = view().at(-1); if (x && confirm('Delete the last solve?')) removeSolve(x) };
+$('new-scr').onclick = () => { if (state === 'idle' || state === 'stopped') newScramble() };
+
+// ---------- Navigation ----------
+const is = name => $('view-' + name).classList.contains('active');
+
+function go(name) {
+  document.querySelectorAll('.tab').forEach(t => {
+    const on = t.dataset.view === name;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', String(on));
+  });
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  try { history.replaceState(null, '', '#' + name) } catch { }
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+$('open-import').onclick = openImport;
+$('open-import-2').onclick = openImport;
+document.querySelector('.tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) go(b.dataset.view) };
+
+// Any element with data-metric jumps to the stats view showing that metric
+document.addEventListener('click', e => {
+  const m = e.target.closest('[data-metric]');
+  if (!m) return;
+  metric = m.dataset.metric;
+  go('stats');
+});
+
+$('period-seg').onclick = e => {
+  const b = e.target.closest('[data-period]');
+  if (!b) return;
+  period = b.dataset.period;
+  render();
+};
+
+$('pen-filter').onclick = e => {
+  const b = e.target.closest('[data-pen]');
+  if (!b) return;
+  penFilter = b.dataset.pen;
+  renderSolves();
+};
+
+$('filter-chip').onclick = e => {
+  if (!e.target.closest('button')) return;
+  filter = null;
+  renderSolves();
+};
+
+$('ses').onchange = e => { selected = null; render(); e.target.blur() };
+
+// ---------- Solves list ----------
+$('rows').onclick = e => {
+  const tr = e.target.closest('tr[data-i]');
+  if (!tr) return;
+  selected = solves[+tr.dataset.i];
+  renderSolves();
+};
+
+function renderSolves() {
+  const session = view();
+  const numbered = session
+    .map((x, i) => ({ x, n: i + 1 }))
+    .filter(({ x }) => (!filter || filter.test(x)) &&
+      (penFilter === 'all' || (penFilter === 'plus' && x.p === 2000) || (penFilter === 'dnf' && x.p < 0)))
+    .reverse();
+
+  $('rows').innerHTML = numbered.length ? numbered.map(({ x, n }) => `
+      <tr data-i="${solves.indexOf(x)}" class="${x === selected ? 'sel' : ''}">
+        <td class="num">${n}</td>
+        <td class="time-cell">${timeText(x)}</td>
+        <td>${fmtDate(x.d)}</td>
+        <td class="scramble-cell">${esc(x.sc)}</td>
+        <td>${esc(x.s)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="5" class="empty">No solves match.</td></tr>';
+
+  $('count').textContent = `${numbered.length} of ${session.length} solves`;
+  $('filter-chip').hidden = !filter;
+  $('filter-chip').innerHTML = filter ? `<span>${esc(filter.label)}</span><button aria-label="Clear filter">✕</button>` : '';
+  document.querySelectorAll('#pen-filter button').forEach(b => b.classList.toggle('active', b.dataset.pen === penFilter));
+  renderDetail();
+}
+
+function renderDetail() {
+  const d = $('detail');
+  if (!selected || !solves.includes(selected)) {
+    selected = null;
+    d.hidden = true;
+    d.innerHTML = '';
+    return;
+  }
+  const x = selected;
+  d.hidden = false;
+  d.innerHTML = `
+    <div>
+      <div class="big">${x.p < 0 ? 'DNF' : fmt(val(x)) + (x.p === 2000 ? '+' : '')}</div>
+      <div class="meta">${x.p < 0 ? 'Raw ' + fmt(x.t) + ' · ' : ''}${esc(x.s)} · ${fmtDate(x.d)}</div>
+      <div class="scramble">${esc(x.sc) || 'No scramble recorded'}</div>
+    </div>
+    <div class="row">
+      <button data-act="plus">${x.p === 2000 ? 'Remove +2' : '+2'}</button>
+      <button data-act="dnf">${x.p < 0 ? 'Undo DNF' : 'DNF'}</button>
+      <button data-act="del">Delete</button>
+      <button data-act="close">Close</button>
+    </div>`;
+}
+
+$('detail').onclick = e => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const x = selected;
+  if (!act || !x) return;
+  if (act === 'plus') { x.p = x.p === 2000 ? 0 : 2000; save(); render() }
+  if (act === 'dnf') { x.p = x.p < 0 ? 0 : -1; save(); render() }
+  if (act === 'del' && confirm('Delete this solve?')) removeSolve(x);
+  if (act === 'close') { selected = null; renderSolves() }
+};
+
+// ---------- Import ----------
 function parseTime(v) {
   let s = String(v ?? '').trim();
   const p = /DNF/i.test(s) ? -1 : /\+$/.test(s) ? 2000 : 0;
@@ -169,95 +352,282 @@ async function read(file) {
   const sep = ['\t', ';', ','].find(c => first.includes(c));
   return fromRows(text.split(/\r?\n/).map(l => sep ? l.split(sep).map(c => c.trim().replace(/^"|"$/g, '')) : [l]));
 }
-$('file').onchange = async e => {
-  const key = x => [Math.floor(x.d / 1000), x.t, x.sc, x.s].join('|'), report = [];
-  for (const f of e.target.files) {
+
+const dlg = $('import-dialog');
+const zone = $('drop');
+function openImport() {
+  $('import-report').innerHTML = '';
+  dlg.showModal();
+}
+dlg.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dlg.close());
+['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add('over') }));
+['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.remove('over') }));
+zone.addEventListener('drop', e => importFiles(e.dataTransfer.files));
+$('file').onchange = e => importFiles(e.target.files);
+
+async function importFiles(files) {
+  const list = [...files];
+  $('file').value = '';
+  const report = $('import-report');
+  report.innerHTML = '';
+  const add = text => { const li = document.createElement('li'); li.textContent = text; report.append(li) };
+  const key = x => [Math.floor(x.d / 1000), x.t, x.sc, x.s].join('|');
+  const have = new Set(solves.map(key));
+
+  for (const f of list) {
     try {
       const found = await read(f);
       // skip solves already stored; undated ones without a scramble are always kept
-      const have = new Set(solves.map(key));
       const fresh = found.filter(x => !(x.d || x.sc) || !have.has(key(x)));
+      fresh.forEach(x => have.add(key(x)));
       solves.push(...fresh.map(x => ({ ...x, f: x.f || f.name })));
-      report.push(found.length ? `${f.name}: added ${fresh.length} of ${found.length}` : `${f.name}: no solve times found`);
-    } catch { report.push(`${f.name}: could not read this file`) }
+      add(found.length ? `${f.name}: added ${fresh.length} of ${found.length}` : `${f.name}: no solve times found`);
+    } catch {
+      add(`${f.name}: could not read this file`);
+    }
   }
   solves.sort((a, b) => a.d - b.d);
-  e.target.value = ''; e.target.blur();
-  $('msg').textContent = report.join('. ');
   save(); sessions(); render();
-};
-$('rm').onclick = () => {
-  const name = $('files').value;
+  if (list.length) toast('Import finished');
+}
+
+function renderFiles() {
+  const counts = {};
+  solves.forEach(x => { if (x.f) counts[x.f] = (counts[x.f] || 0) + 1 });
+  const names = Object.keys(counts);
+  $('files-list').innerHTML = names.length
+    ? names.map(n => `
+        <div class="files-row">
+          <div><strong>${esc(n)}</strong><div class="hint">${counts[n]} solves</div></div>
+          <button class="small" data-rm="${esc(n)}">Remove</button>
+        </div>`).join('')
+    : '<p class="empty">No imported files yet. Use Bring my solves to add some.</p>';
+}
+$('files-list').onclick = e => {
+  const name = e.target.closest('[data-rm]')?.dataset.rm;
   if (!name || !confirm(`Remove ${name} and all solves imported from it?`)) return;
   solves = solves.filter(x => x.f !== name);
-  $('msg').textContent = `Removed ${name}`;
+  selected = null;
   save(); sessions(); render();
+  toast(`Removed ${name}`);
 };
 
-// Export
+// ---------- Export ----------
 async function download(name, text) {
   if (window.showSaveFilePicker) {
     try {
       const w = await (await showSaveFilePicker({ suggestedName: name })).createWritable();
-      await w.write(text); await w.close();
-    } catch (e) { if (e.name !== 'AbortError') $('msg').textContent = 'Could not save the file.' }
+      await w.write(text);
+      await w.close();
+    } catch (e) { if (e.name !== 'AbortError') toast('Could not save the file.', 'bad') }
     return;
   }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click();
+  a.href = URL.createObjectURL(new Blob([text]));
+  a.download = name;
+  a.click();
 }
 $('json').onclick = () => download('solves.json', JSON.stringify({ solves }));
 $('csv').onclick = () => download('solves.csv', ['Time;Penalty;Date;Scramble;Session',
-  ...solves.map(x => [fmt(x.t + (x.p === 2000 ? 2000 : 0)) + (x.p === 2000 ? '+' : ''), x.p, x.d ? new Date(x.d).toLocaleString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }) : '', x.sc, x.s].join(';'))].join('\n'));
+  ...solves.map(x => [
+    fmt(x.t + (x.p === 2000 ? 2000 : 0)) + (x.p === 2000 ? '+' : ''),
+    x.p,
+    x.d ? new Date(x.d).toLocaleString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }) : '',
+    x.sc,
+    x.s,
+  ].join(';'))].join('\n'));
 
-// Stats and charts
-function ao(list, n) {
-  if (list.length < n) return '-';
-  const a = list.slice(-n).map(val).sort((x, y) => x - y).slice(1, -1);
-  return fmt(mean(a));
-}
-function group(list, key) {
-  const g = {};
-  for (const x of list) if (x.d && x.p >= 0) (g[key(new Date(x.d))] ??= []).push(val(x));
-  return Object.entries(g).sort();
-}
+// ---------- Charts ----------
 const day = d => d.toLocaleDateString('en-CA');
 const weekStart = d => { const m = new Date(d); m.setDate(m.getDate() - (m.getDay() + 6) % 7); return day(m) };
-const charts = {};
-function draw(id, type, labels, datasets) {
+function group(list, keyFn) {
+  const g = {};
+  for (const x of list) if (x.d && x.p >= 0) (g[keyFn(new Date(x.d))] ??= []).push(val(x));
+  return Object.entries(g).sort();
+}
+
+function draw(id, type, labels, datasets, options = {}) {
   if (!window.Chart) return;
   charts[id]?.destroy();
-  Chart.defaults.color = '#f7f9ff';
-  Chart.defaults.borderColor = 'rgba(247, 249, 255, 0.25)';
-  const palette = ['#b8d0ff', '#88b0ff', '#6594fa', '#4779e8', '#2f62d1', '#2049a6'];
-  const colored = datasets.map((dataset, i) => type === 'pie'
-    ? { ...dataset, backgroundColor: palette, borderColor: '#e5edff' }
-    : { ...dataset, backgroundColor: palette[i % palette.length], borderColor: palette[i % palette.length] });
-  charts[id] = new Chart($(id), { type, data: { labels, datasets: colored }, options: { animation: false } });
+  Chart.defaults.color = css('--fg');
+  Chart.defaults.borderColor = css('--grid');
+  const { plugins = {}, ...rest } = options;
+  charts[id] = new Chart($(id), {
+    type,
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      interaction: { mode: 'nearest', intersect: false },
+      ...rest,
+      plugins: {
+        legend: { display: datasets.length > 1 || type === 'doughnut', labels: { color: css('--fg') } },
+        ...plugins,
+      },
+    },
+  });
+  $(id).style.cursor = options.onClick ? 'pointer' : 'default';
 }
-const series = (g, label, fn) => ({ label, data: g.map(([, a]) => +(fn(a) / 1000).toFixed(2)) });
-function render() {
-  const list = view(), ok = list.map(val).filter(isFinite);
-  $('stats').textContent = `Solves ${list.length} | Best ${ok.length ? fmt(ok.reduce((a, b) => Math.min(a, b))) : '-'} | Mean ${ok.length ? fmt(mean(ok)) : '-'} | Ao5 ${ao(list, 5)} | Ao12 ${ao(list, 12)}`;
-  const d = group(list, day), m = group(list, x => day(x).slice(0, 7)), w = group(list, weekStart);
-  draw('life', 'line', d.map(x => us(x[0])), [series(d, 'Average (s)', mean), series(d, 'Best (s)', a => a.reduce((x, y) => Math.min(x, y)))]);
-  draw('month', 'bar', m.map(x => us(x[0])), [series(m, 'Average (s)', mean)]);
-  draw('week', 'bar', w.map(x => us(x[0])), [series(w, 'Week starting, average (s)', mean)]);
-  const edges = [0, 10, 15, 20, 30, 60, Infinity], names = ['<10s', '10-15s', '15-20s', '20-30s', '30-60s', '60s+'];
-  draw('pie', 'pie', names, [{ data: names.map((_, i) => ok.filter(t => t >= edges[i] * 1000 && t < edges[i + 1] * 1000).length) }]);
+
+function renderTrend(list) {
+  const vals = list.map(val);
+  const chart = css('--chart');
+  let data, label;
+  if (metric === 'solves') {
+    data = vals.map(sec);
+    label = 'Solve time (s)';
+  } else if (metric === 'best') {
+    let b = Infinity;
+    data = vals.map(v => { b = Math.min(b, v); return sec(b) });
+    label = 'Best so far (s)';
+  } else if (metric === 'mean') {
+    let sum = 0, n = 0;
+    data = vals.map(v => { if (isFinite(v)) { sum += v; n++ } return n ? sec(sum / n) : null });
+    label = 'Mean so far (s)';
+  } else {
+    const n = metric === 'ao5' ? 5 : 12;
+    data = vals.map((_, i) => i >= n - 1 ? sec(aoOf(list.slice(i - n + 1, i + 1))) : null);
+    label = `Ao${n} (s)`;
+  }
+
+  $('trend-title').textContent = { solves: 'Solve times', best: 'Running best', mean: 'Running mean', ao5: 'Rolling Ao5', ao12: 'Rolling Ao12' }[metric];
+
+  draw('trend', 'line', list.map((_, i) => i + 1), [{
+    label, data,
+    borderColor: chart, backgroundColor: chart,
+    pointRadius: metric === 'solves' ? 2.5 : 0,
+    pointHoverRadius: 6,
+    borderWidth: 2, tension: 0.2, spanGaps: true,
+  }], {
+    scales: {
+      x: { title: { display: true, text: 'Solve #' } },
+      y: { title: { display: true, text: 'Seconds' } },
+    },
+    plugins: { legend: { display: false } },
+    onClick: (e, els) => {
+      const i = els[0]?.index;
+      if (i == null) return;
+      filter = null;
+      penFilter = 'all';
+      selected = list[i];
+      go('solves');
+    },
+  });
 }
+
+function renderPeriods(list) {
+  const keyFn = { daily: day, weekly: weekStart, monthly: d => day(d).slice(0, 7) }[period];
+  const groups = group(list, keyFn);
+  const labels = groups.map(([k]) => (period === 'weekly' ? 'Week of ' : '') + us(k));
+
+  draw('periods', 'bar', labels, [{
+    label: 'Average (s)',
+    data: groups.map(([, a]) => sec(mean(a))),
+    backgroundColor: css('--chart'),
+    borderRadius: 6,
+    maxBarThickness: 40,
+  }], {
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { afterLabel: c => `${groups[c.dataIndex][1].length} solves` } },
+    },
+    onClick: (e, els) => {
+      const i = els[0]?.index;
+      if (i == null) return;
+      const key = groups[i][0];
+      filter = { label: labels[i], test: x => !!x.d && keyFn(new Date(x.d)) === key };
+      penFilter = 'all';
+      selected = null;
+      go('solves');
+    },
+  });
+}
+
+const bucketOf = v => {
+  const s = v / 1000;
+  for (let i = 0; i < BUCKETS.length; i++) if (s >= EDGES[i] && s < EDGES[i + 1]) return i;
+  return -1;
+};
+
+function renderDist(list) {
+  const ok = list.map(val).filter(isFinite);
+  const counts = BUCKETS.map((_, i) => ok.filter(v => bucketOf(v) === i).length);
+  draw('dist', 'doughnut', BUCKETS, [{
+    data: counts,
+    backgroundColor: ['#f7f9ff', '#d8e4ff', '#b7cdfa', '#82aaff', '#5b8cff', '#3b6fd6'],
+    borderColor: css('--pad'),
+    borderWidth: 3,
+  }], {
+    cutout: '60%',
+    plugins: { legend: { position: 'right' } },
+    onClick: (e, els) => {
+      const i = els[0]?.index;
+      if (i == null) return;
+      filter = { label: `Time ${BUCKETS[i]}`, test: x => { const v = val(x); return isFinite(v) && bucketOf(v) === i } };
+      penFilter = 'all';
+      selected = null;
+      go('solves');
+    },
+  });
+}
+
+function renderStats() {
+  const list = view();
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.dataset.metric === metric));
+  document.querySelectorAll('#period-seg button').forEach(b => b.classList.toggle('active', b.dataset.period === period));
+  renderTrend(list);
+  renderPeriods(list);
+  renderDist(list);
+}
+
+// ---------- Sessions ----------
 function sessions() {
   const cur = $('ses').value || 'All';
-  $('ses').replaceChildren(...[...new Set(['All', '3x3', ...solves.map(x => x.s)])].map(n => new Option(n)));
-  $('ses').value = cur;
-  if ($('ses').selectedIndex < 0) $('ses').value = 'All';
-  const files = [...new Set(solves.map(x => x.f).filter(Boolean))];
-  $('files').replaceChildren(...(files.length ? files.map(n => new Option(n)) : [new Option('No imported files', '')]));
-  $('rm').disabled = !files.length;
+  const names = [...new Set(['All', '3x3', ...solves.map(x => x.s).filter(Boolean)])];
+  $('ses').replaceChildren(...names.map(n => new Option(n)));
+  $('ses').value = names.includes(cur) ? cur : 'All';
 }
-$('scr').textContent = scramble(); sessions(); render();
-fetch('/solves').then(r => { if (!r.ok) throw 0; return r.json() }).then(data => {
-  solves = [...data, ...solves]; loaded = true; sessions(); render();
-}).catch(() => fail('Could not load the database. Is the server running?'));
-// keep space from re-pressing a focused button
-addEventListener('click', e => e.target.closest('button')?.blur());
+
+// ---------- Master render ----------
+function render() {
+  const list = view(), S = summary(list);
+  document.querySelectorAll('[data-stat]').forEach(el => { el.textContent = S[el.dataset.stat] });
+
+  const last = list.at(-1);
+  if (state === 'idle' || state === 'stopped') $('time').textContent = last ? fmt(val(last)) : '0.00';
+  $('last-note').textContent = last
+    ? [last.p < 0 ? 'DNF' : last.p === 2000 ? '+2' : '', fmtDate(last.d)].filter(Boolean).join(' · ')
+    : 'No solves in this session yet';
+
+  if (is('stats')) renderStats();
+  if (is('solves')) renderSolves();
+  renderFiles();
+}
+
+// ---------- Init ----------
+addEventListener('click', e => e.target.closest?.('button')?.blur()); // keeps Space from re-pressing a focused button
+
+let savedTheme = 'light';
+try { savedTheme = localStorage.getItem('cube-theme') || 'light' } catch { }
+setTheme(savedTheme, false);
+
+newScramble();
+sessions();
+setSync('loading');
+const startView = location.hash.slice(1);
+go(['timer', 'stats', 'solves', 'data'].includes(startView) ? startView : 'timer');
+
+fetch('/solves')
+  .then(r => { if (!r.ok) throw 0; return r.json() })
+  .then(data => {
+    solves = [...data, ...solves];
+    loaded = true;
+    sessions();
+    render();
+    setSync('saved');
+  })
+  .catch(() => {
+    setSync('error');
+    toast('Could not load the database. Is the server running?', 'bad');
+  });

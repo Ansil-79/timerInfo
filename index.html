@@ -1,6 +1,5 @@
 <!doctype html>
-<html lang="en">
-
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,62 +10,177 @@
 </head>
 
 <body>
-  <h1 id="top"><span>CUBE Timer</span></h1>
-  <div id="pad">
-    <div id="scr"></div>
-    <div id="time">0.00</div>
-    <div>Hold space (or touch) until green, then release</div>
-    <div class="timer-actions" id="timer-actions">
-      <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
-      <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
-        <svg viewBox="0 0 260 260" aria-hidden="false">
-          <g class="wedge" id="plus" role="button" tabindex="0" aria-label="Add 2 seconds">
-            <path d="M41.6 41.6 A125 125 0 0 1 218.4 41.6 L173.8 86.2 A62 62 0 0 0 86.2 86.2 Z"/>
-            <text x="130" y="37">+2</text>
-          </g>
-          <g class="wedge" id="dnf" role="button" tabindex="0" aria-label="Mark as DNF">
-            <path d="M218.4 41.6 A125 125 0 0 1 218.4 218.4 L173.8 173.8 A62 62 0 0 0 173.8 86.2 Z"/>
-            <text x="223" y="130">DNF</text>
-          </g>
-          <g class="wedge" id="del" role="button" tabindex="0" aria-label="Delete last solve">
-            <path d="M218.4 218.4 A125 125 0 0 1 41.6 218.4 L86.2 173.8 A62 62 0 0 0 173.8 173.8 Z"/>
-            <text x="130" y="223">Delete</text>
-          </g>
-          <g class="wedge" id="okay" role="button" tabindex="0" aria-label="Close menu">
-            <path d="M41.6 218.4 A125 125 0 0 1 41.6 41.6 L86.2 86.2 A62 62 0 0 0 86.2 173.8 Z"/>
-            <text x="37" y="130">Okay</text>
-          </g>
-        </svg>
+  <header class="bar">
+    <h1 class="brand">CUBE <span>Timer</span></h1>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" role="tab" data-view="timer" aria-selected="true">Timer</button>
+      <button class="tab" role="tab" data-view="stats" aria-selected="false">Stats</button>
+      <button class="tab" role="tab" data-view="solves" aria-selected="false">Solves</button>
+      <button class="tab" role="tab" data-view="data" aria-selected="false">Data</button>
+    </nav>
+    <div class="bar-right">
+      <span id="sync" class="sync">Loading…</span>
+      <select id="ses" aria-label="Session"></select>
+      <button id="open-import" class="primary">Bring my solves</button>
+      <button id="theme" aria-label="Switch between light and dark mode">Dark mode</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- TIMER -->
+    <section class="view active" id="view-timer">
+      <div class="scramble-row">
+        <div id="scr" class="scramble"></div>
+        <button id="new-scr" class="small">New scramble</button>
       </div>
+
+      <div id="pad">
+        <div id="time">0.00</div>
+        <div>Hold space (or touch) until green, then release</div>
+        <div id="last-note" class="note"></div>
+
+        <div class="timer-actions" id="timer-actions">
+          <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
+          <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
+            <svg viewBox="0 0 260 260" aria-hidden="false">
+              <g class="wedge" id="plus" role="button" tabindex="0" aria-label="Add 2 seconds">
+                <path d="M41.6 41.6 A125 125 0 0 1 218.4 41.6 L173.8 86.2 A62 62 0 0 0 86.2 86.2 Z"/>
+                <text x="130" y="37">+2</text>
+              </g>
+              <g class="wedge" id="dnf" role="button" tabindex="0" aria-label="Mark as DNF">
+                <path d="M218.4 41.6 A125 125 0 0 1 218.4 218.4 L173.8 173.8 A62 62 0 0 0 173.8 86.2 Z"/>
+                <text x="223" y="130">DNF</text>
+              </g>
+              <g class="wedge" id="del" role="button" tabindex="0" aria-label="Delete last solve">
+                <path d="M218.4 218.4 A125 125 0 0 1 41.6 218.4 L86.2 173.8 A62 62 0 0 0 173.8 173.8 Z"/>
+                <text x="130" y="223">Delete</text>
+              </g>
+              <g class="wedge" id="okay" role="button" tabindex="0" aria-label="Close menu">
+                <path d="M41.6 218.4 A125 125 0 0 1 41.6 41.6 L86.2 86.2 A62 62 0 0 0 86.2 173.8 Z"/>
+                <text x="37" y="130">Okay</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="chips">
+        <button class="chip" data-metric="best"><span>Best</span><b data-stat="best">-</b></button>
+        <button class="chip" data-metric="mean"><span>Mean</span><b data-stat="mean">-</b></button>
+        <button class="chip" data-metric="ao5"><span>Ao5</span><b data-stat="ao5">-</b></button>
+        <button class="chip" data-metric="ao12"><span>Ao12</span><b data-stat="ao12">-</b></button>
+      </div>
+    </section>
+
+    <!-- STATS -->
+    <section class="view" id="view-stats">
+      <div class="cards">
+        <button class="card" data-metric="solves"><span>Solves</span><b data-stat="solves">-</b></button>
+        <button class="card" data-metric="best"><span>Best</span><b data-stat="best">-</b></button>
+        <button class="card" data-metric="mean"><span>Mean</span><b data-stat="mean">-</b></button>
+        <button class="card" data-metric="ao5"><span>Ao5</span><b data-stat="ao5">-</b></button>
+        <button class="card" data-metric="ao12"><span>Ao12</span><b data-stat="ao12">-</b></button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="trend-title">Solve times</h2>
+          <span class="hint">Click a point to open that solve</span>
+        </div>
+        <div class="chart tall"><canvas id="trend"></canvas></div>
+      </div>
+
+      <div class="split">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Averages</h2>
+            <div class="seg" id="period-seg">
+              <button data-period="daily">Daily</button>
+              <button data-period="weekly">Weekly</button>
+              <button data-period="monthly">Monthly</button>
+            </div>
+          </div>
+          <div class="chart"><canvas id="periods"></canvas></div>
+          <p class="hint">Click a bar to see those solves.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Time distribution</h2></div>
+          <div class="chart"><canvas id="dist"></canvas></div>
+          <p class="hint">Click a slice to see those solves.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SOLVES -->
+    <section class="view" id="view-solves">
+      <div class="panel detail" id="detail" hidden></div>
+
+      <div class="toolbar">
+        <div class="seg" id="pen-filter">
+          <button data-pen="all" class="active">All</button>
+          <button data-pen="plus">+2</button>
+          <button data-pen="dnf">DNF</button>
+        </div>
+        <div id="filter-chip" class="filter-chip" hidden></div>
+        <span id="count" class="hint"></span>
+      </div>
+
+      <div class="panel table-wrap">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Time</th><th>Date</th><th>Scramble</th><th>Session</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- DATA -->
+    <section class="view" id="view-data">
+      <div class="split">
+        <div class="panel">
+          <h2>Bring my solves</h2>
+          <p class="hint">Import from csTimer JSON, a JSON backup, CSV or Excel. Solves you already have are skipped.</p>
+          <div class="row" style="margin-top:12px">
+            <button id="open-import-2" class="primary">Bring my solves</button>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Export</h2>
+          <p class="hint">Download a backup of every solve.</p>
+          <div class="row" style="margin-top:12px">
+            <button id="json">Export JSON</button>
+            <button id="csv">Export CSV</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Imported files</h2>
+        <div id="files-list" style="margin-top:8px"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- IMPORT DIALOG -->
+  <dialog id="import-dialog">
+    <div class="dialog-head">
+      <h2>Bring my solves</h2>
+      <button class="small" data-close aria-label="Close">✕</button>
     </div>
-  </div>
-  <div class="row">
-    <select id="ses" aria-label="Session"></select>
-  </div>
-  <div class="row">
-    <label>Import <input type="file" id="file" multiple></label>
-    <button id="json">Export JSON</button><button id="csv">Export CSV</button>
-  </div>
-  <div class="row">
-    <select id="files" aria-label="Imported file"></select><button id="rm">Remove file</button>
-  </div>
-  <p id="msg" role="status"></p>
-  <p id="stats"></p>
-  <div class="grid">
-    <div>
-      <h3>Lifetime (daily)</h3><canvas id="life"></canvas>
+    <label id="drop" class="drop">
+      <input type="file" id="file" multiple accept=".json,.csv,.tsv,.txt,.xlsx,.xls,.ods">
+      <strong>Drop files here or click to choose</strong>
+      <span>csTimer JSON, solves JSON, CSV or Excel</span>
+    </label>
+    <ul id="import-report" class="report"></ul>
+    <div class="dialog-foot">
+      <button class="primary" data-close>Done</button>
     </div>
-    <div>
-      <h3>Monthly average</h3><canvas id="month"></canvas>
-    </div>
-    <div>
-      <h3>Weekly average</h3><canvas id="week"></canvas>
-    </div>
-    <div>
-      <h3>Time distribution</h3><canvas id="pie"></canvas>
-    </div>
-  </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
   <script src="main.js"></script>
 </body>
-
 </html>
