@@ -5,10 +5,17 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "type": "editor-browser",
+            "name": "Launch Chrome",
             "request": "launch",
-            "name": "Launch Integrated Browser against localhost",
-            "url": "http://localhost:8080",
+            "type": "chrome",
+            "url": "file:///C:/Users/karki/OneDrive/Documents/GitHub/timerInfo/index.html",
+            "webRoot": "${workspaceFolder}"
+        },
+        {
+            "name": "Launch Edge",
+            "request": "launch",
+            "type": "edge",
+            "url": "file:///C:/Users/karki/OneDrive/Documents/GitHub/timerInfo/index.html",
             "webRoot": "${workspaceFolder}"
         }
     ]
