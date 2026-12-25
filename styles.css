@@ -71,33 +71,32 @@ body::before {
 
 .timer-actions {
   position: relative;
-  width: min(260px, 100%);
+  width: min(220px, 100%);
   height: 64px;
   margin: 12px auto 0;
   transition: height 180ms ease;
 }
 
 .timer-actions.open {
-  height: 260px;
+  height: 220px;
 }
 
-#actions-toggle,
-.solve-actions button {
+#actions-toggle {
   position: absolute;
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 50%;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 140ms ease;
 }
 
 #actions-toggle {
   top: 50%;
   left: 50%;
   z-index: 1;
-  width: 88px;
-  height: 48px;
+  width: 76px;
+  height: 42px;
   font-size: 0.875rem;
   border-radius: 10%;
   transform: translate(-50%, -50%);
@@ -108,50 +107,49 @@ body::before {
   inset: 0;
 }
 
-.solve-actions::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 220px;
-  height: 220px;
-  border: 2px solid rgb(130 170 255 / 65%);
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-}
-
 .solve-actions[hidden] {
   display: none;
 }
 
-.solve-actions button {
-  width: 64px;
-  height: 64px;
-  font-size: 0.875rem;
+.solve-actions svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-#plus {
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
+.wedge {
+  cursor: pointer;
+  outline: none;
 }
 
-#dnf {
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
+.wedge path {
+  fill: #d8e4ff;
+  stroke: var(--line);
+  stroke-width: 2;
+  transition: fill 140ms ease;
 }
 
-#del {
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
+.wedge:hover path,
+.wedge:focus-visible path {
+  fill: #b7cdfa;
 }
 
-#okay {
-  top: 50%;
-  left: 0;
-  transform: translateY(-50%);
+.wedge:focus-visible path {
+  stroke: #18356b;
+}
+
+.wedge text {
+  fill: #18356b;
+  font: 700 16px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+  user-select: none;
+}
+
+.timer-actions #actions-toggle:hover {
+  background-color: #b7cdfa;
 }
 
 .hold {
