@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 HERE = Path(__file__).parent
@@ -56,3 +57,6 @@ def put_solves(solves: list[Solve]):
     with closing(connect()) as con, con:  # one transaction: all or nothing
         con.execute("DELETE FROM solves")
         con.executemany("INSERT INTO solves VALUES (:t, :p, :d, :sc, :s, :f)", [x.model_dump() for x in solves])
+
+
+app.mount("/", StaticFiles(directory=HERE, html=True), name="static")

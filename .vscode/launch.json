@@ -5,18 +5,14 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Launch Chrome",
+            "name": "Run Cube Timer",
+            "type": "debugpy",
             "request": "launch",
-            "type": "chrome",
-            "url": "file:///C:/Users/karki/OneDrive/Documents/GitHub/timerInfo/index.html",
-            "webRoot": "${workspaceFolder}"
-        },
-        {
-            "name": "Launch Edge",
-            "request": "launch",
-            "type": "edge",
-            "url": "file:///C:/Users/karki/OneDrive/Documents/GitHub/timerInfo/index.html",
-            "webRoot": "${workspaceFolder}"
+            "module": "uvicorn",
+            "args": ["main:app", "--reload", "--host", "127.0.0.1", "--port", "8000"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
         }
     ]
 }

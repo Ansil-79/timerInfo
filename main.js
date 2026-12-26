@@ -556,7 +556,7 @@ function renderDist(list) {
   draw('dist', 'doughnut', BUCKETS, [{
     data: counts,
     backgroundColor: ['#f7f9ff', '#d8e4ff', '#b7cdfa', '#82aaff', '#5b8cff', '#3b6fd6'],
-    borderColor: css('--pad'),
+    borderColor: css('--pad-2'),
     borderWidth: 3,
   }], {
     cutout: '60%',
