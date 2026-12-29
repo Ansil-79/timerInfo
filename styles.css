@@ -6,7 +6,7 @@
 :root {
   --bg-1: #2a74ff;
   --bg-2: #1a4fd6;
-  --fg: #f5f8ff;
+  --fg: #f5f8ff; 
   --fg-dim: rgba(245, 248, 255, 0.72);
   --line: rgba(255, 255, 255, 0.22);
   --surface: rgba(255, 255, 255, 0.10);

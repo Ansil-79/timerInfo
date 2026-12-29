@@ -28,7 +28,7 @@ function toast(text, kind = '') {
   t.textContent = text;
   t.className = 'toast show ' + kind;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
 }
 const SYNC = { loading: 'Loading…', saving: 'Saving…', saved: 'Saved', error: 'Not saved' };
 function setSync(state) {
@@ -44,8 +44,15 @@ const save = () => {
   const body = JSON.stringify(solves);
   setSync('saving');
   queue = queue.then(() => fetch('/solves', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }))
-    .then(r => { if (!r.ok) throw 0; setSync('saved') })
-    .catch(() => { setSync('error'); toast('Could not save to the database. Export a backup.', 'bad') });
+    .then(async r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      setSync('saved');
+    })
+    .catch(err => {
+      console.error('Save failed:', err);
+      setSync('error');
+      toast('Could not save: ' + err.message, 'bad');
+    });
 };
 
 // ---------- Math and formatting ----------
@@ -61,17 +68,22 @@ const aoOf = arr => mean(arr.map(val).sort((a, b) => a - b).slice(1, -1));
 const fmtDate = d => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 const timeText = x => x.p < 0 ? `DNF <small>(${fmt(x.t)})</small>` : fmt(val(x)) + (x.p === 2000 ? '+' : '');
 
-function scramble() {
+function scramble(mode = '3x3') {
   const out = [], last = [-1, -1];
-  while (out.length < 20) {
+  let lastAxis = -1;
+  const length = mode === '4x4' ? 40 : 20;
+  while (out.length < length) {
     const f = Math.random() * 6 | 0, axis = f >> 1;
-    if (f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
+    if (mode === '4x4' ? axis === lastAxis : f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
     last[1] = last[0]; last[0] = f;
-    out.push('UDRLFB'[f] + ['', "'", '2'][Math.random() * 3 | 0]);
+    lastAxis = axis;
+    const wide = mode === '4x4' && Math.random() < 0.5;
+    out.push('UDRLFB'[f] + (wide ? 'w' : '') + ['', "'", '2'][Math.random() * 3 | 0]);
   }
   return out.join(' ');
 }
-const newScramble = () => { $('scr').textContent = scramble() };
+const newScramble = () => { $('scr').textContent = scramble($('mode').value) };
+$('mode').onchange = newScramble;
 
 // Session-filtered view of solves
 const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
@@ -95,7 +107,8 @@ function down() {
   if (state === 'run') {
     cancelAnimationFrame(raf);
     const t = Math.round(performance.now() - start);
-    solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? '3x3' : $('ses').value });
+    const mode = $('mode').value;
+    solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? mode : $('ses').value, mode });
     $('time').textContent = fmt(t);
     newScramble();
     state = 'stopped';
@@ -198,6 +211,7 @@ function go(name) {
 
 $('open-import').onclick = openImport;
 $('open-import-2').onclick = openImport;
+
 document.querySelector('.tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) go(b.dataset.view) };
 
 // Any element with data-metric jumps to the stats view showing that metric
@@ -252,9 +266,10 @@ function renderSolves() {
         <td class="time-cell">${timeText(x)}</td>
         <td>${fmtDate(x.d)}</td>
         <td class="scramble-cell">${esc(x.sc)}</td>
+        <td>${esc(x.mode || '3x3')}</td>
         <td>${esc(x.s)}</td>
       </tr>`).join('')
-    : '<tr><td colspan="5" class="empty">No solves match.</td></tr>';
+    : '<tr><td colspan="6" class="empty">No solves match.</td></tr>';
 
   $('count').textContent = `${numbered.length} of ${session.length} solves`;
   $('filter-chip').hidden = !filter;
@@ -276,7 +291,7 @@ function renderDetail() {
   d.innerHTML = `
     <div>
       <div class="big">${x.p < 0 ? 'DNF' : fmt(val(x)) + (x.p === 2000 ? '+' : '')}</div>
-      <div class="meta">${x.p < 0 ? 'Raw ' + fmt(x.t) + ' · ' : ''}${esc(x.s)} · ${fmtDate(x.d)}</div>
+      <div class="meta">${x.p < 0 ? 'Raw ' + fmt(x.t) + ' · ' : ''}${esc(x.mode || '3x3')} · ${esc(x.s)} · ${fmtDate(x.d)}</div>
       <div class="scramble">${esc(x.sc) || 'No scramble recorded'}</div>
     </div>
     <div class="row">
@@ -556,7 +571,7 @@ function renderDist(list) {
   draw('dist', 'doughnut', BUCKETS, [{
     data: counts,
     backgroundColor: ['#f7f9ff', '#d8e4ff', '#b7cdfa', '#82aaff', '#5b8cff', '#3b6fd6'],
-    borderColor: css('--pad'),
+    borderColor: css('--pad-2'),
     borderWidth: 3,
   }], {
     cutout: '60%',
@@ -619,7 +634,10 @@ const startView = location.hash.slice(1);
 go(['timer', 'stats', 'solves', 'data'].includes(startView) ? startView : 'timer');
 
 fetch('/solves')
-  .then(r => { if (!r.ok) throw 0; return r.json() })
+  .then(async r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r.json();
+  })
   .then(data => {
     solves = [...data, ...solves];
     loaded = true;
@@ -627,7 +645,8 @@ fetch('/solves')
     render();
     setSync('saved');
   })
-  .catch(() => {
+  .catch(err => {
+    console.error('Load failed:', err);
     setSync('error');
-    toast('Could not load the database. Is the server running?', 'bad');
+    toast('Could not load the database: ' + err.message, 'bad');
   });

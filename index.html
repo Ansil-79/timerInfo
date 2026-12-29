@@ -13,6 +13,7 @@
   <header class="bar">
     <h1 class="brand">CUBE <span>Timer</span></h1>
     <nav class="tabs" role="tablist">
+      <span class="tab-indicator" aria-hidden="true"></span>
       <button class="tab active" role="tab" data-view="timer" aria-selected="true">Timer</button>
       <button class="tab" role="tab" data-view="stats" aria-selected="false">Stats</button>
       <button class="tab" role="tab" data-view="solves" aria-selected="false">Solves</button>
@@ -30,15 +31,17 @@
     <!-- TIMER -->
     <section class="view active" id="view-timer">
       <div class="scramble-row">
+        <select id="mode" aria-label="Scramble mode">
+          <option value="3x3">3×3</option>
+          <option value="4x4">4×4</option>
+        </select>
         <div id="scr" class="scramble"></div>
         <button id="new-scr" class="small">New scramble</button>
       </div>
-
       <div id="pad">
         <div id="time">0.00</div>
         <div>Hold space (or touch) until green, then release</div>
         <div id="last-note" class="note"></div>
-
         <div class="timer-actions" id="timer-actions">
           <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
           <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
@@ -128,7 +131,7 @@
       <div class="panel table-wrap">
         <table>
           <thead>
-            <tr><th>#</th><th>Time</th><th>Date</th><th>Scramble</th><th>Session</th></tr>
+            <tr><th>#</th><th>Time</th><th>Date</th><th>Scramble</th><th>Mode</th><th>Session</th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
