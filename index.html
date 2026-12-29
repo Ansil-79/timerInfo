@@ -38,36 +38,38 @@
         </select>
         <div id="scr" class="scramble"></div>
         <button id="new-scr" class="small">New scramble</button>
+        <button id="scramble-preview" class="scramble-preview" type="button" aria-haspopup="dialog" aria-controls="scramble-dialog" hidden>
+          <span id="scramble-preview-label">Scramble · click to enlarge</span>
+          <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="Scramble preview"></svg>
+        </button>
       </div>
-      <div id="scramble-preview" class="scramble-preview" hidden>
-        <span>2×2 scramble preview</span>
-        <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="2×2 scramble preview"></svg>
-      </div>
-      <div id="pad">
-        <div id="time">0.00</div>
-        <div>Hold space (or touch) until green, then release</div>
-        <div id="last-note" class="note"></div>
-        <div class="timer-actions" id="timer-actions">
-          <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
-          <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
-            <svg viewBox="0 0 260 260" aria-hidden="false">
-              <g class="wedge" id="plus" role="button" tabindex="0" aria-label="Add 2 seconds">
-                <path d="M41.6 41.6 A125 125 0 0 1 218.4 41.6 L173.8 86.2 A62 62 0 0 0 86.2 86.2 Z"/>
-                <text x="130" y="37">+2</text>
-              </g>
-              <g class="wedge" id="dnf" role="button" tabindex="0" aria-label="Mark as DNF">
-                <path d="M218.4 41.6 A125 125 0 0 1 218.4 218.4 L173.8 173.8 A62 62 0 0 0 173.8 86.2 Z"/>
-                <text x="223" y="130">DNF</text>
-              </g>
-              <g class="wedge" id="del" role="button" tabindex="0" aria-label="Delete last solve">
-                <path d="M218.4 218.4 A125 125 0 0 1 41.6 218.4 L86.2 173.8 A62 62 0 0 0 173.8 173.8 Z"/>
-                <text x="130" y="223">Delete</text>
-              </g>
-              <g class="wedge" id="okay" role="button" tabindex="0" aria-label="Close menu">
-                <path d="M41.6 218.4 A125 125 0 0 1 41.6 41.6 L86.2 86.2 A62 62 0 0 0 86.2 173.8 Z"/>
-                <text x="37" y="130">Okay</text>
-              </g>
-            </svg>
+      <div class="timer-layout">
+        <div id="pad">
+          <div id="time">0.00</div>
+          <div>Hold space (or touch) until green, then release</div>
+          <div id="last-note" class="note"></div>
+          <div class="timer-actions" id="timer-actions">
+            <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
+            <div class="solve-actions" id="solve-actions" role="group" aria-label="Last solve options" hidden>
+              <svg viewBox="0 0 260 260" aria-hidden="false">
+                <g class="wedge" id="plus" role="button" tabindex="0" aria-label="Add 2 seconds">
+                  <path d="M41.6 41.6 A125 125 0 0 1 218.4 41.6 L173.8 86.2 A62 62 0 0 0 86.2 86.2 Z"/>
+                  <text x="130" y="37">+2</text>
+                </g>
+                <g class="wedge" id="dnf" role="button" tabindex="0" aria-label="Mark as DNF">
+                  <path d="M218.4 41.6 A125 125 0 0 1 218.4 218.4 L173.8 173.8 A62 62 0 0 0 173.8 86.2 Z"/>
+                  <text x="223" y="130">DNF</text>
+                </g>
+                <g class="wedge" id="del" role="button" tabindex="0" aria-label="Delete last solve">
+                  <path d="M218.4 218.4 A125 125 0 0 1 41.6 218.4 L86.2 173.8 A62 62 0 0 0 173.8 173.8 Z"/>
+                  <text x="130" y="223">Delete</text>
+                </g>
+                <g class="wedge" id="okay" role="button" tabindex="0" aria-label="Close menu">
+                  <path d="M41.6 218.4 A125 125 0 0 1 41.6 41.6 L86.2 86.2 A62 62 0 0 0 86.2 173.8 Z"/>
+                  <text x="37" y="130">Okay</text>
+                </g>
+              </svg>
+            </div>
           </div>
         </div>
       </div>
@@ -160,6 +162,14 @@
       </div>
     </section>
   </main>
+
+  <dialog id="scramble-dialog" class="scramble-dialog" aria-labelledby="scramble-dialog-title">
+    <div class="dialog-head">
+      <h2 id="scramble-dialog-title">Scramble preview</h2>
+      <button id="close-scramble-dialog" class="small" type="button">Close</button>
+    </div>
+    <svg id="scramble-figure-large" viewBox="0 0 174 130" role="img" aria-label="Enlarged scramble preview"></svg>
+  </dialog>
 
   <!-- IMPORT DIALOG -->
   <dialog id="import-dialog">
