@@ -38,6 +38,10 @@
         </select>
         <div id="scr" class="scramble"></div>
         <button id="new-scr" class="small">New scramble</button>
+        <button id="scramble-preview" class="scramble-preview" type="button" aria-haspopup="dialog" aria-controls="scramble-dialog" hidden>
+          <span id="scramble-preview-label">Scramble · click to enlarge</span>
+          <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="Scramble preview"></svg>
+        </button>
       </div>
       <div class="timer-layout">
         <div id="pad">
@@ -68,10 +72,6 @@
             </div>
           </div>
         </div>
-        <button id="scramble-preview" class="scramble-preview" type="button" aria-haspopup="dialog" aria-controls="scramble-dialog" hidden>
-          <span id="scramble-preview-label">Scramble · click to enlarge</span>
-          <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="Scramble preview"></svg>
-        </button>
       </div>
       <div class="chips">
         <button class="chip" data-metric="best"><span>Best</span><b data-stat="best">-</b></button>

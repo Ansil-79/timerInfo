@@ -103,8 +103,8 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
 
 function renderCubePreview(scr, mode) {
-  const size = mode === '2x2' ? 2 : 3;
-  const cell = size === 2 ? 20 : 16, gap = 2;
+  const size = mode === '2x2' ? 2 : mode === '4x4' ? 4 : 3;
+  const cell = size === 2 ? 20 : size === 3 ? 16 : 12, gap = 2;
   const faceSize = size * cell + (size - 1) * gap, step = faceSize + gap;
   const faceNet = { U: [step, 0], L: [0, step], F: [step, step], R: [step * 2, step], B: [step * 3, step], D: [step, step * 2] };
   const stickers = [];
@@ -124,8 +124,9 @@ function renderCubePreview(scr, mode) {
     if (!axis) continue;
     const count = move.endsWith('2') ? 2 : 1;
     const direction = move.endsWith("'") ? 1 : -1;
+    const layer = move[1] === 'w' ? size - 3 : size - 1;
     for (let i = 0; i < count; i++) {
-      for (const sticker of stickers) if (dot(sticker.pos, axis) === size - 1) {
+      for (const sticker of stickers) if (dot(sticker.pos, axis) >= layer) {
         sticker.pos = turn(sticker.pos, axis, direction);
         sticker.normal = turn(sticker.normal, axis, direction);
       }
@@ -153,8 +154,8 @@ const newScramble = () => {
   const mode = $('mode').value;
   const scr = scramble(mode);
   $('scr').textContent = scr;
-  $('scramble-preview').hidden = mode === '4x4';
-  if (mode !== '4x4') renderCubePreview(scr, mode);
+  $('scramble-preview').hidden = false;
+  renderCubePreview(scr, mode);
 };
 $('mode').onchange = newScramble;
 

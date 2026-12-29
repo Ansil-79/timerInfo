@@ -246,7 +246,7 @@ h2 {
 }
 .timer-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 14px;
 }
@@ -255,8 +255,8 @@ h2 {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 112px;
-  padding: 8px 6px;
+  width: 96px;
+  padding: 6px;
   color: var(--fg-dim);
   font-size: 0.68rem;
   line-height: 1.25;
@@ -531,7 +531,6 @@ dialog::backdrop { background: rgba(3, 8, 24, 0.6); backdrop-filter: blur(4px); 
   .scramble-cell { max-width: 150px; }
   .tab { padding: 6px 10px; font-size: 0.9rem; }
   #pad { padding: 34px 12px 30px; }
-  .timer-layout { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .scramble-preview { width: 88px; padding: 6px 4px; font-size: 0.62rem; }
 }
 
