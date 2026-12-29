@@ -89,25 +89,29 @@ function scramble(mode = '3x3') {
   return out.join(' ');
 }
 const faceColors = { U: '#f5f5f5', D: '#ffd500', F: '#009b48', B: '#0051ba', R: '#c41e3a', L: '#ff5800' };
-const faceNet = { U: [44, 0], L: [0, 44], F: [44, 44], R: [88, 44], B: [132, 44], D: [44, 88] };
-const faceletPosition = (face, row, col) => {
-  if (face === 'U') return [col * 2 - 1, 1, row * 2 - 1];
-  if (face === 'D') return [col * 2 - 1, -1, 1 - row * 2];
-  if (face === 'F') return [col * 2 - 1, 1 - row * 2, 1];
-  if (face === 'B') return [1 - col * 2, 1 - row * 2, -1];
-  if (face === 'R') return [1, 1 - row * 2, 1 - col * 2];
-  return [-1, 1 - row * 2, col * 2 - 1];
+const faceletPosition = (face, row, col, size) => {
+  const edge = size - 1, r = row * 2 - edge, c = col * 2 - edge;
+  if (face === 'U') return [c, edge, r];
+  if (face === 'D') return [c, -edge, -r];
+  if (face === 'F') return [c, -r, edge];
+  if (face === 'B') return [-c, -r, -edge];
+  if (face === 'R') return [edge, -r, -c];
+  return [-edge, -r, c];
 };
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
 
-function render2x2(scr) {
+function renderCubePreview(scr, mode) {
+  const size = mode === '2x2' ? 2 : 3;
+  const cell = size === 2 ? 20 : 16, gap = 2;
+  const faceSize = size * cell + (size - 1) * gap, step = faceSize + gap;
+  const faceNet = { U: [step, 0], L: [0, step], F: [step, step], R: [step * 2, step], B: [step * 3, step], D: [step, step * 2] };
   const stickers = [];
   const normals = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] };
   for (const face of Object.keys(normals)) {
-    for (let row = 0; row < 2; row++) for (let col = 0; col < 2; col++) {
-      stickers.push({ pos: faceletPosition(face, row, col), normal: [...normals[face]], color: faceColors[face] });
+    for (let row = 0; row < size; row++) for (let col = 0; col < size; col++) {
+      stickers.push({ pos: faceletPosition(face, row, col, size), normal: [...normals[face]], color: faceColors[face] });
     }
   }
 
@@ -121,7 +125,7 @@ function render2x2(scr) {
     const count = move.endsWith('2') ? 2 : 1;
     const direction = move.endsWith("'") ? 1 : -1;
     for (let i = 0; i < count; i++) {
-      for (const sticker of stickers) if (dot(sticker.pos, axis) === 1) {
+      for (const sticker of stickers) if (dot(sticker.pos, axis) === size - 1) {
         sticker.pos = turn(sticker.pos, axis, direction);
         sticker.normal = turn(sticker.normal, axis, direction);
       }
@@ -130,25 +134,39 @@ function render2x2(scr) {
 
   const byPosition = new Map(stickers.map(s => [stickerKey(s.pos, s.normal), s.color]));
   const svg = $('scramble-figure');
+  svg.setAttribute('viewBox', `0 0 ${faceNet.B[0] + faceSize} ${faceNet.D[1] + faceSize}`);
   svg.innerHTML = Object.entries(faceNet).map(([face, [x, y]]) =>
-    Array.from({ length: 4 }, (_, i) => {
-      const row = i >> 1, col = i & 1;
-      const pos = faceletPosition(face, row, col);
+    Array.from({ length: size * size }, (_, i) => {
+      const row = Math.floor(i / size), col = i % size;
+      const pos = faceletPosition(face, row, col, size);
       const color = byPosition.get(stickerKey(pos, normals[face]));
-      return `<rect x="${x + col * 22}" y="${y + row * 22}" width="20" height="20" rx="2" fill="${color}" stroke="rgba(0,0,0,.55)" stroke-width="1"/>`;
+      return `<rect x="${x + col * (cell + gap)}" y="${y + row * (cell + gap)}" width="${cell}" height="${cell}" rx="2" fill="${color}" stroke="rgba(0,0,0,.55)" stroke-width="1"/>`;
     }).join('')
   ).join('');
-  svg.setAttribute('aria-label', `2×2 scramble preview: ${scr}`);
+  const label = `${size}×${size} scramble preview`;
+  $('scramble-preview-label').textContent = `${label} · click to enlarge`;
+  $('scramble-preview').setAttribute('aria-label', `Enlarge ${label}`);
+  svg.setAttribute('aria-label', `${label}: ${scr}`);
 }
 
 const newScramble = () => {
   const mode = $('mode').value;
   const scr = scramble(mode);
   $('scr').textContent = scr;
-  $('scramble-preview').hidden = mode !== '2x2';
-  if (mode === '2x2') render2x2(scr);
+  $('scramble-preview').hidden = mode === '4x4';
+  if (mode !== '4x4') renderCubePreview(scr, mode);
 };
 $('mode').onchange = newScramble;
+
+const previewDialog = $('scramble-dialog');
+$('scramble-preview').onclick = () => {
+  const source = $('scramble-figure'), enlarged = $('scramble-figure-large');
+  enlarged.setAttribute('viewBox', source.getAttribute('viewBox'));
+  enlarged.setAttribute('aria-label', source.getAttribute('aria-label'));
+  enlarged.innerHTML = source.innerHTML;
+  previewDialog.showModal();
+};
+$('close-scramble-dialog').onclick = () => previewDialog.close();
 
 // Session-filtered view of solves
 const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
@@ -196,8 +214,7 @@ function tick() {
   raf = requestAnimationFrame(tick);
 }
 
-const typing = e => e.target.closest?.('input, select, textarea, dialog');
-const blocked = e => typing(e) || document.querySelector('dialog[open]');
+const blocked = e => e.target.closest?.('input, select, textarea, button, dialog') || document.querySelector('dialog[open]');
 
 addEventListener('keydown', e => {
   if (e.code === 'Space' && $('timer-actions').contains(e.target)) return;
