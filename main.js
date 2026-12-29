@@ -28,7 +28,7 @@ function toast(text, kind = '') {
   t.textContent = text;
   t.className = 'toast show ' + kind;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
 }
 const SYNC = { loading: 'Loading…', saving: 'Saving…', saved: 'Saved', error: 'Not saved' };
 function setSync(state) {
@@ -44,8 +44,15 @@ const save = () => {
   const body = JSON.stringify(solves);
   setSync('saving');
   queue = queue.then(() => fetch('/solves', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }))
-    .then(r => { if (!r.ok) throw 0; setSync('saved') })
-    .catch(() => { setSync('error'); toast('Could not save to the database. Export a backup.', 'bad') });
+    .then(async r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      setSync('saved');
+    })
+    .catch(err => {
+      console.error('Save failed:', err);
+      setSync('error');
+      toast('Could not save: ' + err.message, 'bad');
+    });
 };
 
 // ---------- Math and formatting ----------
@@ -61,17 +68,87 @@ const aoOf = arr => mean(arr.map(val).sort((a, b) => a - b).slice(1, -1));
 const fmtDate = d => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 const timeText = x => x.p < 0 ? `DNF <small>(${fmt(x.t)})</small>` : fmt(val(x)) + (x.p === 2000 ? '+' : '');
 
-function scramble() {
+function scramble(mode = '3x3') {
   const out = [], last = [-1, -1];
-  while (out.length < 20) {
-    const f = Math.random() * 6 | 0, axis = f >> 1;
-    if (f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
+  let lastAxis = -1;
+  const length = mode === '2x2' ? 11 : mode === '4x4' ? 40 : 20;
+  while (out.length < length) {
+    const f = mode === '2x2' ? Math.random() * 3 | 0 : Math.random() * 6 | 0;
+    const axis = mode === '2x2' ? f : f >> 1;
+    if (mode === '2x2'
+      ? axis === lastAxis
+      : mode === '4x4'
+        ? axis === lastAxis
+        : f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
     last[1] = last[0]; last[0] = f;
-    out.push('UDRLFB'[f] + ['', "'", '2'][Math.random() * 3 | 0]);
+    lastAxis = axis;
+    const wide = mode === '4x4' && Math.random() < 0.5;
+    const faces = mode === '2x2' ? 'RUF' : 'UDRLFB';
+    out.push(faces[f] + (wide ? 'w' : '') + ['', "'", '2'][Math.random() * 3 | 0]);
   }
   return out.join(' ');
 }
-const newScramble = () => { $('scr').textContent = scramble() };
+const faceColors = { U: '#f5f5f5', D: '#ffd500', F: '#009b48', B: '#0051ba', R: '#c41e3a', L: '#ff5800' };
+const faceNet = { U: [44, 0], L: [0, 44], F: [44, 44], R: [88, 44], B: [132, 44], D: [44, 88] };
+const faceletPosition = (face, row, col) => {
+  if (face === 'U') return [col * 2 - 1, 1, row * 2 - 1];
+  if (face === 'D') return [col * 2 - 1, -1, 1 - row * 2];
+  if (face === 'F') return [col * 2 - 1, 1 - row * 2, 1];
+  if (face === 'B') return [1 - col * 2, 1 - row * 2, -1];
+  if (face === 'R') return [1, 1 - row * 2, 1 - col * 2];
+  return [-1, 1 - row * 2, col * 2 - 1];
+};
+const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
+
+function render2x2(scr) {
+  const stickers = [];
+  const normals = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] };
+  for (const face of Object.keys(normals)) {
+    for (let row = 0; row < 2; row++) for (let col = 0; col < 2; col++) {
+      stickers.push({ pos: faceletPosition(face, row, col), normal: [...normals[face]], color: faceColors[face] });
+    }
+  }
+
+  const turn = (vector, axis, direction) => {
+    const perpendicular = direction > 0 ? cross(axis, vector) : cross(vector, axis);
+    return perpendicular.map((n, i) => n + axis[i] * dot(axis, vector));
+  };
+  for (const move of scr.split(' ')) {
+    const face = move[0], axis = normals[face];
+    if (!axis) continue;
+    const count = move.endsWith('2') ? 2 : 1;
+    const direction = move.endsWith("'") ? 1 : -1;
+    for (let i = 0; i < count; i++) {
+      for (const sticker of stickers) if (dot(sticker.pos, axis) === 1) {
+        sticker.pos = turn(sticker.pos, axis, direction);
+        sticker.normal = turn(sticker.normal, axis, direction);
+      }
+    }
+  }
+
+  const byPosition = new Map(stickers.map(s => [stickerKey(s.pos, s.normal), s.color]));
+  const svg = $('scramble-figure');
+  svg.innerHTML = Object.entries(faceNet).map(([face, [x, y]]) =>
+    Array.from({ length: 4 }, (_, i) => {
+      const row = i >> 1, col = i & 1;
+      const pos = faceletPosition(face, row, col);
+      const color = byPosition.get(stickerKey(pos, normals[face]));
+      return `<rect x="${x + col * 22}" y="${y + row * 22}" width="20" height="20" rx="2" fill="${color}" stroke="rgba(0,0,0,.55)" stroke-width="1"/>`;
+    }).join('')
+  ).join('');
+  svg.setAttribute('aria-label', `2×2 scramble preview: ${scr}`);
+}
+
+const newScramble = () => {
+  const mode = $('mode').value;
+  const scr = scramble(mode);
+  $('scr').textContent = scr;
+  $('scramble-preview').hidden = mode !== '2x2';
+  if (mode === '2x2') render2x2(scr);
+};
+$('mode').onchange = newScramble;
 
 // Session-filtered view of solves
 const view = () => $('ses').value === 'All' ? solves : solves.filter(x => x.s === $('ses').value);
@@ -95,7 +172,8 @@ function down() {
   if (state === 'run') {
     cancelAnimationFrame(raf);
     const t = Math.round(performance.now() - start);
-    solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? '3x3' : $('ses').value });
+    const mode = $('mode').value;
+    solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? mode : $('ses').value, mode });
     $('time').textContent = fmt(t);
     newScramble();
     state = 'stopped';
@@ -198,6 +276,7 @@ function go(name) {
 
 $('open-import').onclick = openImport;
 $('open-import-2').onclick = openImport;
+
 document.querySelector('.tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) go(b.dataset.view) };
 
 // Any element with data-metric jumps to the stats view showing that metric
@@ -252,9 +331,10 @@ function renderSolves() {
         <td class="time-cell">${timeText(x)}</td>
         <td>${fmtDate(x.d)}</td>
         <td class="scramble-cell">${esc(x.sc)}</td>
+        <td>${esc(x.mode || '3x3')}</td>
         <td>${esc(x.s)}</td>
       </tr>`).join('')
-    : '<tr><td colspan="5" class="empty">No solves match.</td></tr>';
+    : '<tr><td colspan="6" class="empty">No solves match.</td></tr>';
 
   $('count').textContent = `${numbered.length} of ${session.length} solves`;
   $('filter-chip').hidden = !filter;
@@ -276,7 +356,7 @@ function renderDetail() {
   d.innerHTML = `
     <div>
       <div class="big">${x.p < 0 ? 'DNF' : fmt(val(x)) + (x.p === 2000 ? '+' : '')}</div>
-      <div class="meta">${x.p < 0 ? 'Raw ' + fmt(x.t) + ' · ' : ''}${esc(x.s)} · ${fmtDate(x.d)}</div>
+      <div class="meta">${x.p < 0 ? 'Raw ' + fmt(x.t) + ' · ' : ''}${esc(x.mode || '3x3')} · ${esc(x.s)} · ${fmtDate(x.d)}</div>
       <div class="scramble">${esc(x.sc) || 'No scramble recorded'}</div>
     </div>
     <div class="row">
@@ -584,7 +664,7 @@ function renderStats() {
 // ---------- Sessions ----------
 function sessions() {
   const cur = $('ses').value || 'All';
-  const names = [...new Set(['All', '3x3', ...solves.map(x => x.s).filter(Boolean)])];
+  const names = [...new Set(['All', '2x2', '3x3', '4x4', ...solves.map(x => x.s).filter(Boolean)])];
   $('ses').replaceChildren(...names.map(n => new Option(n)));
   $('ses').value = names.includes(cur) ? cur : 'All';
 }
@@ -619,7 +699,10 @@ const startView = location.hash.slice(1);
 go(['timer', 'stats', 'solves', 'data'].includes(startView) ? startView : 'timer');
 
 fetch('/solves')
-  .then(r => { if (!r.ok) throw 0; return r.json() })
+  .then(async r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r.json();
+  })
   .then(data => {
     solves = [...data, ...solves];
     loaded = true;
@@ -627,7 +710,8 @@ fetch('/solves')
     render();
     setSync('saved');
   })
-  .catch(() => {
+  .catch(err => {
+    console.error('Load failed:', err);
     setSync('error');
-    toast('Could not load the database. Is the server running?', 'bad');
+    toast('Could not load the database: ' + err.message, 'bad');
   });
