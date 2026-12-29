@@ -695,8 +695,8 @@ function render() {
   const last = list.at(-1);
   if (state === 'idle' || state === 'stopped') $('time').textContent = last ? fmt(val(last)) : '0.00';
   $('last-note').textContent = last
-    ? [last.p < 0 ? 'DNF' : last.p === 2000 ? '+2' : '', fmtDate(last.d)].filter(Boolean).join(' · ')
-    : 'No solves in this session yet';
+    ? last.p < 0 ? 'DNF' : last.p === 2000 ? '+2' : ''
+    : '';
 
   if (is('stats')) renderStats();
   if (is('solves')) renderSolves();
