@@ -88,7 +88,66 @@ function scramble(mode = '3x3') {
   }
   return out.join(' ');
 }
-const newScramble = () => { $('scr').textContent = scramble($('mode').value) };
+const faceColors = { U: '#f5f5f5', D: '#ffd500', F: '#009b48', B: '#0051ba', R: '#c41e3a', L: '#ff5800' };
+const faceNet = { U: [44, 0], L: [0, 44], F: [44, 44], R: [88, 44], B: [132, 44], D: [44, 88] };
+const faceletPosition = (face, row, col) => {
+  if (face === 'U') return [col * 2 - 1, 1, row * 2 - 1];
+  if (face === 'D') return [col * 2 - 1, -1, 1 - row * 2];
+  if (face === 'F') return [col * 2 - 1, 1 - row * 2, 1];
+  if (face === 'B') return [1 - col * 2, 1 - row * 2, -1];
+  if (face === 'R') return [1, 1 - row * 2, 1 - col * 2];
+  return [-1, 1 - row * 2, col * 2 - 1];
+};
+const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
+
+function render2x2(scr) {
+  const stickers = [];
+  const normals = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] };
+  for (const face of Object.keys(normals)) {
+    for (let row = 0; row < 2; row++) for (let col = 0; col < 2; col++) {
+      stickers.push({ pos: faceletPosition(face, row, col), normal: [...normals[face]], color: faceColors[face] });
+    }
+  }
+
+  const turn = (vector, axis, direction) => {
+    const perpendicular = direction > 0 ? cross(axis, vector) : cross(vector, axis);
+    return perpendicular.map((n, i) => n + axis[i] * dot(axis, vector));
+  };
+  for (const move of scr.split(' ')) {
+    const face = move[0], axis = normals[face];
+    if (!axis) continue;
+    const count = move.endsWith('2') ? 2 : 1;
+    const direction = move.endsWith("'") ? 1 : -1;
+    for (let i = 0; i < count; i++) {
+      for (const sticker of stickers) if (dot(sticker.pos, axis) === 1) {
+        sticker.pos = turn(sticker.pos, axis, direction);
+        sticker.normal = turn(sticker.normal, axis, direction);
+      }
+    }
+  }
+
+  const byPosition = new Map(stickers.map(s => [stickerKey(s.pos, s.normal), s.color]));
+  const svg = $('scramble-figure');
+  svg.innerHTML = Object.entries(faceNet).map(([face, [x, y]]) =>
+    Array.from({ length: 4 }, (_, i) => {
+      const row = i >> 1, col = i & 1;
+      const pos = faceletPosition(face, row, col);
+      const color = byPosition.get(stickerKey(pos, normals[face]));
+      return `<rect x="${x + col * 22}" y="${y + row * 22}" width="20" height="20" rx="2" fill="${color}" stroke="rgba(0,0,0,.55)" stroke-width="1"/>`;
+    }).join('')
+  ).join('');
+  svg.setAttribute('aria-label', `2×2 scramble preview: ${scr}`);
+}
+
+const newScramble = () => {
+  const mode = $('mode').value;
+  const scr = scramble(mode);
+  $('scr').textContent = scr;
+  $('scramble-preview').hidden = mode !== '2x2';
+  if (mode === '2x2') render2x2(scr);
+};
 $('mode').onchange = newScramble;
 
 // Session-filtered view of solves
