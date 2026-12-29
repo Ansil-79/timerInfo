@@ -71,14 +71,20 @@ const timeText = x => x.p < 0 ? `DNF <small>(${fmt(x.t)})</small>` : fmt(val(x))
 function scramble(mode = '3x3') {
   const out = [], last = [-1, -1];
   let lastAxis = -1;
-  const length = mode === '4x4' ? 40 : 20;
+  const length = mode === '2x2' ? 11 : mode === '4x4' ? 40 : 20;
   while (out.length < length) {
-    const f = Math.random() * 6 | 0, axis = f >> 1;
-    if (mode === '4x4' ? axis === lastAxis : f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
+    const f = mode === '2x2' ? Math.random() * 3 | 0 : Math.random() * 6 | 0;
+    const axis = mode === '2x2' ? f : f >> 1;
+    if (mode === '2x2'
+      ? axis === lastAxis
+      : mode === '4x4'
+        ? axis === lastAxis
+        : f === last[0] || (axis === last[0] >> 1 && axis === last[1] >> 1)) continue;
     last[1] = last[0]; last[0] = f;
     lastAxis = axis;
     const wide = mode === '4x4' && Math.random() < 0.5;
-    out.push('UDRLFB'[f] + (wide ? 'w' : '') + ['', "'", '2'][Math.random() * 3 | 0]);
+    const faces = mode === '2x2' ? 'RUF' : 'UDRLFB';
+    out.push(faces[f] + (wide ? 'w' : '') + ['', "'", '2'][Math.random() * 3 | 0]);
   }
   return out.join(' ');
 }
@@ -599,7 +605,7 @@ function renderStats() {
 // ---------- Sessions ----------
 function sessions() {
   const cur = $('ses').value || 'All';
-  const names = [...new Set(['All', '3x3', ...solves.map(x => x.s).filter(Boolean)])];
+  const names = [...new Set(['All', '2x2', '3x3', '4x4', ...solves.map(x => x.s).filter(Boolean)])];
   $('ses').replaceChildren(...names.map(n => new Option(n)));
   $('ses').value = names.includes(cur) ? cur : 'All';
 }
