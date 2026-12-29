@@ -1,18 +1,43 @@
 # Cube Timer
 
-Needs Python 3.10+ and internet. Keep `main.py` and `index.html` in the same folder, then run these from it.
+Time your cube solves in the browser and keep your solve history in a local SQLite database.
+
+## One-time setup
+
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/) and open a terminal in the folder containing `main.py` and `index.html`. You'll need an internet connection to download dependencies.
+
+If the folder doesn't contain `pyproject.toml`, initialize the project first.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install fastapi uvicorn
-python -m uvicorn main:app --reload
+uv init --bare 
 ```
 
-Open http://127.0.0.1:8000 (don't open the HTML file directly or use "Go Live"). Stop with `Ctrl+C`.
+Add FastAPI and its command-line tools if they aren't already listed in `pyproject.toml`.
 
-No need to create a database file: `solves.db` is created automatically when you run the app and open the page. Solves are saved there. There's no login, so don't expose the server publicly, and use one tab at a time.
+```bash
+uv add "fastapi[standard]"
+```
 
-## Database
+## Run the timer
 
-This app uses **SQLite**, stored in the `solves.db` file. To see it as a table, install the **Sqlite DB Viewer** extension (by keyshout) from the VS Code Extensions tab (`Cmd+Shift+X`), then click `solves.db`. If new solves don't appear, close and reopen the file.
+From the same folder, run this command whenever you want to start the timer.
+
+```bash
+uv run fastapi dev
+```
+
+Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in one browser tab. Opening `index.html` directly or using VS Code’s **Go Live** bypasses the Python server.
+
+To stop the server, press `Ctrl+C` in the terminal. Run the same command to start it again.
+
+> Keep the server local. Anyone who can reach it can use the timer without signing in.
+
+## Saved solves
+
+The app creates `solves.db` automatically when you first open the timer. To back up your solve history, stop the server and copy `solves.db` to a safe location.
+
+### View solves in VS Code
+
+1. Open **Extensions** with `Cmd+Shift+X` on macOS or `Ctrl+Shift+X` on Windows and Linux.
+2. Install **Sqlite DB Viewer** by **keyshout**.
+3. Open `solves.db` in the Explorer to see your solves in a table. Close and reopen the file to refresh it.
