@@ -31,22 +31,46 @@
     <!-- TIMER -->
     <section class="view active" id="view-timer">
       <div class="scramble-row">
-        <select id="mode" aria-label="Scramble mode">
+        <select id="mode" aria-label="Cube type">
           <option value="2x2">2×2</option>
-          <option value="3x3">3×3</option>
+          <option value="3x3" selected>3×3</option>
           <option value="4x4">4×4</option>
         </select>
-        <div id="scr" class="scramble"></div>
-        <button id="new-scr" class="small">New scramble</button>
-        <button id="scramble-preview" class="scramble-preview" type="button" aria-haspopup="dialog" aria-controls="scramble-dialog" hidden>
-          <span id="scramble-preview-label">Scramble · click to enlarge</span>
-          <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="Scramble preview"></svg>
-        </button>
+        <div class="scramble-copy">
+          <div id="scr" class="scramble"></div>
+          <button id="new-scr" class="small">New scramble</button>
+        </div>
+        <div class="preview-picker">
+          <label for="preview-mode">Preview</label>
+          <select id="preview-mode" aria-label="Scramble preview style">
+            <option value="3d" selected>3D cube</option>
+            <option value="2d">2D net</option>
+          </select>
+          <div class="scramble-previews">
+            <div id="cube-preview" class="cube-preview">
+              <span class="cube-preview-label">Drag to rotate · click to enlarge</span>
+              <button id="cube-3d-stage" class="cube-3d-stage cube-preview-button" type="button" aria-haspopup="dialog" aria-controls="cube-3d-dialog" aria-label="Open interactive 3D scramble preview. Drag to rotate freely; use arrow keys, Shift and left or right, or Q and E to rotate by keyboard.">
+                <div id="cube-3d-object" class="cube-3d" aria-hidden="true"></div>
+              </button>
+            </div>
+            <button id="scramble-preview" class="scramble-preview" type="button" aria-haspopup="dialog" aria-controls="scramble-dialog" hidden>
+              <span id="scramble-preview-label">2D preview · click to enlarge</span>
+              <svg id="scramble-figure" viewBox="0 0 174 130" role="img" aria-label="Scramble preview"></svg>
+            </button>
+          </div>
+        </div>
       </div>
       <div class="timer-layout">
         <div id="pad">
+          <div id="solve-cube" class="solve-cube" aria-hidden="true">
+            <div class="solve-cube-stage">
+              <div class="solve-cube-loader"></div>
+              <div id="solve-cube-object" class="cube-3d"></div>
+            </div>
+            <span class="solve-cube-label">Solve in progress</span>
+          </div>
           <div id="time">0.00</div>
-          <div>Hold space (or touch) until green, then release</div>
+          <div id="timer-instructions">Hold space (or touch) until green, then release</div>
           <div id="last-note" class="note"></div>
           <div class="timer-actions" id="timer-actions">
             <button id="actions-toggle" type="button" aria-expanded="false" aria-controls="solve-actions">More..</button>
@@ -169,6 +193,17 @@
       <button id="close-scramble-dialog" class="small" type="button">Close</button>
     </div>
     <svg id="scramble-figure-large" viewBox="0 0 174 130" role="img" aria-label="Enlarged scramble preview"></svg>
+  </dialog>
+
+  <dialog id="cube-3d-dialog" class="cube-3d-dialog" aria-labelledby="cube-3d-dialog-title">
+    <div class="dialog-head">
+      <h2 id="cube-3d-dialog-title">3D scramble preview</h2>
+      <button id="close-cube-3d-dialog" class="small" type="button">Close</button>
+    </div>
+    <p class="hint center">Drag to rotate freely in 3D. Use the arrow keys; Shift + Left/Right or Q/E rolls the cube.</p>
+    <div id="cube-3d-large-stage" class="cube-3d-large-stage" role="img" aria-label="Rotatable enlarged 3D scramble preview." tabindex="0">
+      <div id="cube-3d-large-object" class="cube-3d" aria-hidden="true"></div>
+    </div>
   </dialog>
 
   <!-- IMPORT DIALOG -->

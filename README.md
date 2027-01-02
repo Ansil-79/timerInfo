@@ -23,10 +23,12 @@ uv add "fastapi[standard]"
 From the same folder, run this command whenever you want to start the timer.
 
 ```bash
-uv run fastapi dev
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8001
 ```
 
 Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in one browser tab. Opening `index.html` directly or using VS Code’s **Go Live** bypasses the Python server.
+
+To start debugging in Chrome from VS Code, choose **Run Cube Timer** in **Run and Debug** and press **F5**. VS Code waits for Uvicorn to start, then opens the URL reported by the server in Chrome.
 
 To stop the server, press `Ctrl+C` in the terminal. Run the same command to start it again.
 
