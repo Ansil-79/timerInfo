@@ -89,6 +89,7 @@ function scramble(mode = '3x3') {
   return out.join(' ');
 }
 const faceColors = { U: '#f5f5f5', D: '#ffd500', F: '#009b48', B: '#0051ba', R: '#c41e3a', L: '#ff5800' };
+let cubeMode = '3x3';
 const faceletPosition = (face, row, col, size) => {
   const edge = size - 1, r = row * 2 - edge, c = col * 2 - edge;
   if (face === 'U') return [c, edge, r];
@@ -100,6 +101,47 @@ const faceletPosition = (face, row, col, size) => {
 };
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const normalizeQuaternion = q => {
+  const length = Math.hypot(...q);
+  return length ? q.map(n => n / length) : [0, 0, 0, 1];
+};
+const multiplyQuaternions = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+const quaternionForAxis = (axis, degrees) => {
+  const halfAngle = degrees * Math.PI / 360;
+  const sine = Math.sin(halfAngle);
+  return [axis[0] * sine, axis[1] * sine, axis[2] * sine, Math.cos(halfAngle)];
+};
+let cubeOrientation = normalizeQuaternion(multiplyQuaternions(
+  quaternionForAxis([1, 0, 0], -24),
+  quaternionForAxis([0, 1, 0], -35),
+));
+const trackballPoint = (rect, x, y) => {
+  const radius = Math.min(rect.width, rect.height) / 2;
+  let nx = (x - (rect.left + rect.width / 2)) / radius;
+  let ny = (y - (rect.top + rect.height / 2)) / radius;
+  const distance = nx * nx + ny * ny;
+  if (distance > 1) {
+    const inverse = 1 / Math.sqrt(distance);
+    nx *= inverse;
+    ny *= inverse;
+    return [nx, ny, 0];
+  }
+  return [nx, ny, Math.sqrt(1 - distance)];
+};
+const quaternionBetween = (from, to) => {
+  const axis = cross(from, to), alignment = dot(from, to);
+  if (alignment < -0.999999) {
+    const perpendicular = cross(from, Math.abs(from[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+    const length = Math.hypot(...perpendicular);
+    return [...perpendicular.map(n => n / length), 0];
+  }
+  return normalizeQuaternion([...axis, 1 + alignment]);
+};
 const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
 
 function renderCubePreview(scr, mode) {
@@ -134,6 +176,13 @@ function renderCubePreview(scr, mode) {
   }
 
   const byPosition = new Map(stickers.map(s => [stickerKey(s.pos, s.normal), s.color]));
+  const cubeMarkup = Object.keys(normals).map(face =>
+    `<div class="cube-face face-${face}">${Array.from({ length: size * size }, (_, i) => {
+      const row = Math.floor(i / size), col = i % size;
+      const pos = faceletPosition(face, row, col, size);
+      return `<span class="cube-sticker" style="--sticker:${byPosition.get(stickerKey(pos, normals[face]))}"></span>`;
+    }).join('')}</div>`
+  ).join('');
   const svg = $('scramble-figure');
   svg.setAttribute('viewBox', `0 0 ${faceNet.B[0] + faceSize} ${faceNet.D[1] + faceSize}`);
   svg.innerHTML = Object.entries(faceNet).map(([face, [x, y]]) =>
@@ -145,19 +194,112 @@ function renderCubePreview(scr, mode) {
     }).join('')
   ).join('');
   const label = `${size}×${size} scramble preview`;
-  $('scramble-preview-label').textContent = `${label} · click to enlarge`;
+  $('scramble-preview-label').textContent = '2D preview · click to enlarge';
   $('scramble-preview').setAttribute('aria-label', `Enlarge ${label}`);
   svg.setAttribute('aria-label', `${label}: ${scr}`);
+  $('cube-3d-stage').setAttribute('aria-label', `Interactive ${label}. Drag to rotate, or focus and use the arrow keys.`);
+  for (const [id, cubeSize] of [['cube-3d-object', 92], ['solve-cube-object', 96], ['cube-3d-large-object', 208]]) {
+    const cube = $(id);
+    cube.innerHTML = cubeMarkup;
+    cube.style.setProperty('--cube-size', `${cubeSize}px`);
+    cube.style.setProperty('--cube-half', `${cubeSize / 2}px`);
+    cube.style.setProperty('--cube-order', size);
+  }
+  $('cube-3d-stage').setAttribute('aria-label', `Open interactive ${label}. Drag to rotate freely; use arrow keys, Shift and left or right, or Q and E to rotate by keyboard.`);
+  updateCubeRotation();
 }
 
+const cubeStage = $('cube-3d-stage');
+const largeCubeStage = $('cube-3d-large-stage');
+let cubeDrag = null, suppressCubeClickUntil = 0;
+function updateCubeRotation() {
+  cubeOrientation = normalizeQuaternion(cubeOrientation);
+  const w = Math.max(-1, Math.min(1, cubeOrientation[3]));
+  const angle = 2 * Math.acos(w);
+  const sine = Math.sqrt(1 - w * w);
+  const axis = sine < 1e-8
+    ? [0, 1, 0]
+    : cubeOrientation.slice(0, 3).map(n => n / sine);
+  for (const id of ['cube-3d-object', 'cube-3d-large-object']) {
+    const cube = $(id);
+    if (!cube) continue;
+    axis.forEach((value, i) => cube.style.setProperty(`--cube-axis-${['x', 'y', 'z'][i]}`, value));
+    cube.style.setProperty('--cube-angle', `${angle}rad`);
+  }
+}
+function bindCubeRotation(stage, isPreview = false) {
+  stage.onpointerdown = e => {
+    cubeDrag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      point: trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY),
+      moved: false,
+    };
+    stage.setPointerCapture(e.pointerId);
+  };
+  stage.onpointermove = e => {
+    if (!cubeDrag || cubeDrag.id !== e.pointerId) return;
+    const dx = e.clientX - cubeDrag.x, dy = e.clientY - cubeDrag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) cubeDrag.moved = true;
+    const point = trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY);
+    cubeOrientation = normalizeQuaternion(multiplyQuaternions(quaternionBetween(cubeDrag.point, point), cubeOrientation));
+    cubeDrag.point = point;
+    cubeDrag.x = e.clientX;
+    cubeDrag.y = e.clientY;
+    updateCubeRotation();
+  };
+  stage.onpointerup = stage.onpointercancel = () => {
+    if (isPreview && cubeDrag && cubeDrag.moved) suppressCubeClickUntil = performance.now() + 250;
+    cubeDrag = null;
+  };
+  stage.onkeydown = e => {
+    const turns = {
+      ArrowUp: [[1, 0, 0], 10],
+      ArrowDown: [[1, 0, 0], -10],
+      ArrowLeft: [e.shiftKey ? [0, 0, 1] : [0, 1, 0], -10],
+      ArrowRight: [e.shiftKey ? [0, 0, 1] : [0, 1, 0], 10],
+      q: [[0, 0, 1], -10],
+      e: [[0, 0, 1], 10],
+    };
+    const turn = turns[e.key] || turns[e.key.toLowerCase()];
+    if (!turn) return;
+    e.preventDefault();
+    cubeOrientation = normalizeQuaternion(multiplyQuaternions(quaternionForAxis(turn[0], turn[1]), cubeOrientation));
+    updateCubeRotation();
+  };
+}
+bindCubeRotation(cubeStage, true);
+bindCubeRotation(largeCubeStage);
+const cubeDialog = $('cube-3d-dialog');
+cubeStage.onclick = () => {
+  if (performance.now() < suppressCubeClickUntil) return;
+  cubeDialog.showModal();
+  largeCubeStage.focus();
+};
+$('close-cube-3d-dialog').onclick = () => cubeDialog.close();
+
 const newScramble = () => {
-  const mode = $('mode').value;
+  const mode = cubeMode;
   const scr = scramble(mode);
   $('scr').textContent = scr;
-  $('scramble-preview').hidden = false;
   renderCubePreview(scr, mode);
+  updatePreviewMode();
 };
-$('mode').onchange = newScramble;
+$('mode').onchange = () => {
+  if (state === 'hold' || state === 'ready' || state === 'run') {
+    $('mode').value = cubeMode;
+    return;
+  }
+  cubeMode = $('mode').value;
+  newScramble();
+};
+$('preview-mode').onchange = () => updatePreviewMode();
+function updatePreviewMode() {
+  const is3d = $('preview-mode').value === '3d';
+  $('cube-preview').hidden = !is3d;
+  $('scramble-preview').hidden = is3d;
+}
 
 const previewDialog = $('scramble-dialog');
 $('scramble-preview').onclick = () => {
@@ -190,8 +332,9 @@ const show = c => $('time').className = c;
 function down() {
   if (state === 'run') {
     cancelAnimationFrame(raf);
+    $('pad').classList.remove('is-running');
     const t = Math.round(performance.now() - start);
-    const mode = $('mode').value;
+    const mode = cubeMode;
     solves.push({ t, p: 0, d: Date.now(), sc: $('scr').textContent, s: $('ses').value === 'All' ? mode : $('ses').value, mode });
     $('time').textContent = fmt(t);
     newScramble();
@@ -206,7 +349,7 @@ function down() {
 function up() {
   clearTimeout(arm);
   show('');
-  if (state === 'ready') { state = 'run'; start = performance.now(); tick() }
+  if (state === 'ready') { state = 'run'; start = performance.now(); $('pad').classList.add('is-running'); tick() }
   else if (state !== 'run') state = 'idle';
 }
 
