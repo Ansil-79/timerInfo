@@ -219,6 +219,70 @@ const largeCubeStage = $('cube-3d-large-stage');
 const bldCubeStage = $('bld-cube-stage');
 let cubeDrag = null, suppressCubeClickUntil = 0;
 let suppressBldClickUntil = 0;
+let lastBldStickerClick = null, bldMoveGhost = null, bldHoverSticker = null;
+function activeBldEditKind() {
+  if (bldSettings.scheme !== 'custom') return null;
+  if (activeBldSetting === 'editEdge') return 'edge';
+  if (activeBldSetting === 'editCorner') return 'corner';
+  return null;
+}
+function clearBldMoveFeedback() {
+  if (bldMoveGhost) bldMoveGhost.remove();
+  if (bldHoverSticker) bldHoverSticker.classList.remove('bld-swap-target');
+  bldMoveGhost = null;
+  bldHoverSticker = null;
+}
+function updateBldMoveFeedback(ref, kind, x, y) {
+  if (!bldMoveGhost) {
+    bldMoveGhost = document.createElement('div');
+    bldMoveGhost.className = 'bld-cube-move-ghost';
+    bldMoveGhost.textContent = bldEditorLabels(kind).get(refKey(ref)) || '';
+    document.body.appendChild(bldMoveGhost);
+  }
+  bldMoveGhost.style.left = `${x}px`;
+  bldMoveGhost.style.top = `${y}px`;
+  const hit = document.elementFromPoint(x, y);
+  const candidate = hit && hit.closest('.bld-cube-sticker');
+  const nextTarget = candidate && stickerKind(stickerRef(candidate.dataset.face, +candidate.dataset.row, +candidate.dataset.col)) === kind
+    ? candidate
+    : null;
+  if (bldHoverSticker !== nextTarget) {
+    if (bldHoverSticker) bldHoverSticker.classList.remove('bld-swap-target');
+    bldHoverSticker = nextTarget;
+    if (bldHoverSticker) bldHoverSticker.classList.add('bld-swap-target');
+  }
+}
+function updateBldLetterRotation() {
+  const cube = $('bld-cube-object');
+  if (!cube) return;
+  const axis = ['x', 'y', 'z'].map(value => cube.style.getPropertyValue(`--cube-axis-${value}`) || '0');
+  const angle = cube.style.getPropertyValue('--cube-angle') || '0rad';
+  const matrix = new DOMMatrix(`rotate3d(${axis.join(',')},${angle})`);
+  const faceAxes = {
+    U: { right: [1, 0, 0], down: [0, 0, 1] },
+    D: { right: [1, 0, 0], down: [0, 0, -1] },
+    F: { right: [1, 0, 0], down: [0, 1, 0] },
+    B: { right: [-1, 0, 0], down: [0, 1, 0] },
+    R: { right: [0, 0, -1], down: [0, 1, 0] },
+    L: { right: [0, 0, 1], down: [0, 1, 0] },
+  };
+  const screenX = vector => matrix.m11 * vector[0] + matrix.m21 * vector[1] + matrix.m31 * vector[2];
+  const screenY = vector => matrix.m12 * vector[0] + matrix.m22 * vector[1] + matrix.m32 * vector[2];
+  for (const [face, { right, down }] of Object.entries(faceAxes)) {
+    const faceElement = cube.querySelector(`.face-${face}`);
+    if (!faceElement) continue;
+    let rotation = Math.atan2(-screenY(right), screenY(down));
+    if (screenX(right) * Math.cos(rotation) + screenX(down) * Math.sin(rotation) < 0) {
+      rotation += Math.PI;
+    }
+    const previousRotation = parseFloat(faceElement.style.getPropertyValue('--bld-letter-rotation'));
+    if (Number.isFinite(previousRotation)) {
+      while (rotation - previousRotation > Math.PI) rotation -= 2 * Math.PI;
+      while (rotation - previousRotation < -Math.PI) rotation += 2 * Math.PI;
+    }
+    faceElement.style.setProperty('--bld-letter-rotation', `${rotation}rad`);
+  }
+}
 function updateCubeRotation() {
   cubeOrientation = normalizeQuaternion(cubeOrientation);
   const w = Math.max(-1, Math.min(1, cubeOrientation[3]));
@@ -233,9 +297,17 @@ function updateCubeRotation() {
     axis.forEach((value, i) => cube.style.setProperty(`--cube-axis-${['x', 'y', 'z'][i]}`, value));
     cube.style.setProperty('--cube-angle', `${angle}rad`);
   }
+  updateBldLetterRotation();
 }
 function bindCubeRotation(stage, isPreview = false) {
   stage.onpointerdown = e => {
+    const sticker = stage === bldCubeStage ? e.target.closest('.bld-cube-sticker') : null;
+    const ref = sticker && stickerRef(sticker.dataset.face, +sticker.dataset.row, +sticker.dataset.col);
+    const kind = activeBldEditor === '3d' ? activeBldEditKind() : null;
+    const canSwap = stage === bldCubeStage && activeBldEditor === '3d' && kind &&
+      ref && stickerKind(ref) === kind;
+    const movingSticker = canSwap && lastBldStickerClick &&
+      lastBldStickerClick.key === refKey(ref) && Date.now() - lastBldStickerClick.time < 500;
     cubeDrag = {
       id: e.pointerId,
       x: e.clientX,
@@ -244,8 +316,11 @@ function bindCubeRotation(stage, isPreview = false) {
       startY: e.clientY,
       point: trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY),
       moved: false,
-      sticker: stage === bldCubeStage ? e.target.closest('.bld-cube-sticker') : null,
+      sticker,
+      moveRef: movingSticker ? ref : null,
+      moveKind: movingSticker ? kind : null,
     };
+    if (movingSticker) lastBldStickerClick = null;
     stage.setPointerCapture(e.pointerId);
   };
   stage.onpointermove = e => {
@@ -254,6 +329,10 @@ function bindCubeRotation(stage, isPreview = false) {
       if (Math.hypot(e.clientX - cubeDrag.startX, e.clientY - cubeDrag.startY) <= 5) return;
       cubeDrag.moved = true;
     }
+    if (cubeDrag.moveRef) {
+      updateBldMoveFeedback(cubeDrag.moveRef, cubeDrag.moveKind, e.clientX, e.clientY);
+      return;
+    }
     const point = trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY);
     cubeOrientation = normalizeQuaternion(multiplyQuaternions(quaternionBetween(cubeDrag.point, point), cubeOrientation));
     cubeDrag.point = point;
@@ -261,16 +340,38 @@ function bindCubeRotation(stage, isPreview = false) {
     cubeDrag.y = e.clientY;
     updateCubeRotation();
   };
-  stage.onpointerup = () => {
+  stage.onpointerup = e => {
     const drag = cubeDrag;
+    if (stage === bldCubeStage && drag && drag.moved && drag.moveRef) {
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const target = hit && hit.closest('.bld-cube-sticker');
+      const targetRef = target && stickerRef(target.dataset.face, +target.dataset.row, +target.dataset.col);
+      clearBldMoveFeedback();
+      if (targetRef && stickerKind(targetRef) === drag.moveKind) {
+        swapBldDraftLetters(drag.moveRef, targetRef, drag.moveKind, true);
+      } else {
+        toast(`Drop it onto another ${drag.moveKind} sticker to swap letters.`, 'bad');
+      }
+      suppressBldClickUntil = performance.now() + 250;
+      cubeDrag = null;
+      return;
+    }
     if (stage === bldCubeStage && drag && !drag.moved && drag.sticker) {
-      selectBldSticker(stickerRef(drag.sticker.dataset.face, +drag.sticker.dataset.row, +drag.sticker.dataset.col));
+      const ref = stickerRef(drag.sticker.dataset.face, +drag.sticker.dataset.row, +drag.sticker.dataset.col);
+      const kind = activeBldEditor === '3d' ? activeBldEditKind() : null;
+      lastBldStickerClick = kind && stickerKind(ref) === kind
+        ? { key: refKey(ref), time: Date.now() }
+        : null;
+      selectBldSticker(ref);
     }
     if (isPreview && cubeDrag && cubeDrag.moved) suppressCubeClickUntil = performance.now() + 250;
     if (stage === bldCubeStage && cubeDrag && cubeDrag.moved) suppressBldClickUntil = performance.now() + 250;
     cubeDrag = null;
   };
-  stage.onpointercancel = () => { cubeDrag = null };
+  stage.onpointercancel = () => {
+    clearBldMoveFeedback();
+    cubeDrag = null;
+  };
   stage.onkeydown = e => {
     const turns = {
       ArrowUp: [[1, 0, 0], 10],
@@ -328,23 +429,46 @@ const SPEFFZ_CORNERS = [[0, 0], [0, 2], [2, 2], [2, 0]];
 const SPEFFZ_EDGES = [[0, 1], [1, 2], [2, 1], [1, 0]];
 const stickerRef = (face, row, col) => ({ face, row, col });
 const refKey = ref => stickerKey(faceletPosition(ref.face, ref.row, ref.col, 3), faceNormals[ref.face]);
+const refLetterKey = ref => refKey(ref);
 const makeBldDefaults = () => ({
+  method: 'op',
+  scheme: 'speffz',
   top: 'U',
   front: 'F',
   edgeBuffer: stickerRef('D', 0, 1),
   edgeTarget: stickerRef('U', 0, 1),
   cornerBuffer: stickerRef('U', 2, 2),
   cornerTarget: stickerRef('U', 0, 0),
+  edgeLetters: null,
+  cornerLetters: null,
+  manualPositions: false,
 });
 let bldSettings = makeBldDefaults();
 let activeBldSetting = 'top';
+let activeBldEditor = '3d', activeBldLetterKind = 'edge', selectedBldRef = null;
+const bldLetterDrafts = { edge: null, corner: null };
+
+function canonicalStickerRef(face, row, col) {
+  const up = faceNormals[bldSettings.top], forward = faceNormals[bldSettings.front], right = cross(up, forward);
+  const toWorld = vector => right.map((_, i) => right[i] * vector[0] + up[i] * vector[1] + forward[i] * vector[2]);
+  const target = stickerKey(toWorld(faceletPosition(face, row, col, 3)), toWorld(faceNormals[face]));
+  for (const physicalFace of Object.keys(faceNormals)) {
+    for (let physicalRow = 0; physicalRow < 3; physicalRow++) for (let physicalCol = 0; physicalCol < 3; physicalCol++) {
+      const ref = stickerRef(physicalFace, physicalRow, physicalCol);
+      if (refKey(ref) === target) return ref;
+    }
+  }
+  throw new Error(`Could not map Speffz ${face} sticker into the selected orientation`);
+}
 
 function validBldSettings(value) {
   const faces = Object.keys(faceNormals);
   const validRef = ref => ref && faces.includes(ref.face) &&
     Number.isInteger(ref.row) && ref.row >= 0 && ref.row < 3 &&
     Number.isInteger(ref.col) && ref.col >= 0 && ref.col < 3;
-  return value && faces.includes(value.top) && faces.includes(value.front) &&
+  return value && ['op', 'm2op', 'three-style', 'custom'].includes(value.method) &&
+    ['speffz', 'custom'].includes(value.scheme) &&
+    faces.includes(value.top) && faces.includes(value.front) &&
     dot(faceNormals[value.top], faceNormals[value.front]) === 0 &&
     validRef(value.edgeBuffer) && validRef(value.edgeTarget) &&
     validRef(value.cornerBuffer) && validRef(value.cornerTarget) &&
@@ -357,8 +481,14 @@ function loadBldSettings() {
     const saved = localStorage.getItem(BLD_SETTINGS_KEY);
     if (!saved) return;
     const parsed = JSON.parse(saved);
-    if (!validBldSettings(parsed)) throw new Error('Stored settings are invalid');
-    bldSettings = parsed;
+    const merged = { ...makeBldDefaults(), ...parsed };
+    if (!Object.prototype.hasOwnProperty.call(parsed, 'manualPositions')) merged.manualPositions = true;
+    if (!validBldSettings(merged)) throw new Error('Stored settings are invalid');
+    bldSettings = merged;
+    if (bldSettings.scheme === 'custom') {
+      ensureCustomLetters();
+      activeBldSetting = 'editEdge';
+    }
   } catch (error) {
     console.error('Could not load BLD settings:', error);
     toast('Could not load BLD settings; using defaults.', 'bad');
@@ -379,7 +509,7 @@ function stickerKind(ref) {
   return zeros === 0 ? 'corner' : zeros === 1 ? 'edge' : 'center';
 }
 
-function speffzLabels(kind) {
+function imageSpeffzLabels(kind) {
   const canonicalLabels = new Map(), positions = kind === 'edge' ? SPEFFZ_EDGES : SPEFFZ_CORNERS;
   let letter = 0;
   for (const face of SPEFFZ_FACE_ORDER) {
@@ -401,12 +531,134 @@ function speffzLabels(kind) {
   return labels;
 }
 
+function speffzLabels(kind) {
+  const labels = imageSpeffzLabels(kind);
+  if (bldSettings.scheme !== 'custom') return labels;
+  const custom = bldSettings[kind === 'edge' ? 'edgeLetters' : 'cornerLetters'] || {};
+  for (const key of labels.keys()) if (typeof custom[key] === 'string') labels.set(key, custom[key]);
+  return labels;
+}
+
+function bldEditorLabels(kind) {
+  const draft = bldLetterDrafts[kind];
+  if (!draft) return speffzLabels(kind);
+  return new Map(draft);
+}
+
+function startBldLetterDraft(kind) {
+  if (!bldLetterDrafts[kind]) bldLetterDrafts[kind] = new Map(speffzLabels(kind));
+}
+
+function ensureCustomLetters() {
+  for (const kind of ['edge', 'corner']) {
+    const field = kind === 'edge' ? 'edgeLetters' : 'cornerLetters';
+    const custom = bldSettings[field] || {};
+    for (const [key, label] of imageSpeffzLabels(kind)) {
+      if (typeof custom[key] !== 'string') custom[key] = label;
+    }
+    bldSettings[field] = custom;
+  }
+}
+
+function updateBldMethodNote() {
+  const notes = {
+    op: 'Old Pochmann preset: DF edge buffer and your preferred UFR corner buffer, with editable suggested cycle-break stickers.',
+    m2op: 'M2 + Old Pochmann preset: DF edge buffer and UBL corner buffer. You can change every buffer and target.',
+    'three-style': '3-style starter preset: DF edge buffer and UFR corner buffer. 3-style buffers vary, so customize these to match your setup.',
+    custom: 'Custom method keeps your current buffers and targets. Set them below to match your method.',
+  };
+  $('bld-method-note').textContent = notes[bldSettings.method] +
+    (bldSettings.manualPositions ? ' Your buffers/targets have been customized.' : '');
+}
+
+function applyBldMethod(method) {
+  bldSettings.method = method;
+  const presets = {
+    op: {
+      edgeBuffer: canonicalStickerRef('D', 0, 1), edgeTarget: canonicalStickerRef('U', 0, 1),
+      cornerBuffer: canonicalStickerRef('U', 2, 2), cornerTarget: canonicalStickerRef('U', 0, 0),
+    },
+    m2op: {
+      edgeBuffer: canonicalStickerRef('D', 0, 1), edgeTarget: canonicalStickerRef('U', 0, 1),
+      cornerBuffer: canonicalStickerRef('U', 0, 0), cornerTarget: canonicalStickerRef('U', 0, 2),
+    },
+    'three-style': {
+      edgeBuffer: canonicalStickerRef('D', 0, 1), edgeTarget: canonicalStickerRef('U', 0, 1),
+      cornerBuffer: canonicalStickerRef('U', 2, 2), cornerTarget: canonicalStickerRef('U', 0, 0),
+    },
+  };
+  if (presets[method]) {
+    Object.assign(bldSettings, presets[method]);
+    bldSettings.manualPositions = false;
+  } else {
+    bldSettings.manualPositions = true;
+  }
+  saveBldSettings();
+  renderBldCube();
+}
+
+function updateBldEditorUI() {
+  const custom = bldSettings.scheme === 'custom';
+  $('bld-method').value = bldSettings.method;
+  $('bld-scheme').value = bldSettings.scheme;
+  $('bld-editor-tabs').hidden = false;
+  $('bld-letter-categories').hidden = !custom;
+  $('bld-editor-3d').hidden = activeBldEditor !== '3d';
+  $('bld-editor-2d').hidden = activeBldEditor !== '2d';
+  $('bld-3d-letter-form').hidden = !custom || activeBldEditor !== '3d';
+  $('bld-save-net-letters').hidden = !custom;
+  $('bld-letter-help').hidden = !custom && activeBldEditor !== '2d';
+  document.querySelectorAll('[data-bld-editor]').forEach(button =>
+    button.classList.toggle('active', button.dataset.bldEditor === activeBldEditor));
+  document.querySelectorAll('[data-bld-letter-kind]').forEach(button =>
+    button.classList.toggle('active', button.dataset.bldLetterKind === activeBldLetterKind));
+  const kind = activeBldLetterKind;
+  const canEdit = custom && activeBldSetting === (kind === 'edge' ? 'editEdge' : 'editCorner') &&
+    selectedBldRef && stickerKind(selectedBldRef) === kind;
+  $('bld-letter-input').disabled = !canEdit;
+  $('bld-save-letter').disabled = !canEdit;
+  $('bld-letter-input').value = canEdit ? bldEditorLabels(kind).get(refKey(selectedBldRef)) || '' : '';
+  $('bld-letter-help').textContent = !custom
+    ? 'Viewing the default Speffz lettering. Choose My custom letters to edit it.'
+    : activeBldEditor === '2d'
+      ? 'Edit the letters, or drag one sticker onto another to swap them. Save changes when you are done.'
+    : activeBldSetting === 'editEdge'
+      ? 'Double-click an edge sticker, then drag it onto another edge to swap letters. Select one click to edit its letter.'
+      : activeBldSetting === 'editCorner'
+        ? 'Double-click a corner sticker, then drag it onto another corner to swap letters. Select one click to edit its letter.'
+        : 'Choose Edit edges or Edit corners to assign custom letters.';
+  updateBldMethodNote();
+}
+
+function renderBldNet() {
+  const edgeLabels = bldEditorLabels('edge'), cornerLabels = bldEditorLabels('corner');
+  const visibleKind = activeBldLetterKind;
+  const showBothKinds = bldSettings.scheme !== 'custom';
+  const editingNet = bldSettings.scheme === 'custom' && activeBldEditor === '2d' &&
+    activeBldSetting === (visibleKind === 'edge' ? 'editEdge' : 'editCorner');
+  $('bld-net').innerHTML = Object.keys(faceNormals).map(face =>
+    `<div class="bld-net-face" data-face="${face}" aria-label="${face} face">${Array.from({ length: 9 }, (_, i) => {
+      const row = Math.floor(i / 3), col = i % 3, ref = stickerRef(face, row, col), kind = stickerKind(ref);
+      if (kind === 'center') return `<div class="bld-net-cell center" style="--sticker:${faceColors[face]}" data-face="${face}" data-row="${row}" data-col="${col}">${face}</div>`;
+      const base = `class="bld-net-cell" style="--sticker:${faceColors[face]}" data-face="${face}" data-row="${row}" data-col="${col}" data-kind="${kind}"`;
+      if (!showBothKinds && kind !== visibleKind) return `<div ${base}></div>`;
+      const labels = kind === 'edge' ? edgeLabels : cornerLabels;
+      const letter = labels.get(refKey(ref)) || '';
+      const editing = editingNet && kind === visibleKind;
+      const content = editing
+        ? `<input class="bld-net-letter" type="text" maxlength="1" autocomplete="off" aria-label="${kind} sticker letter" value="${esc(letter)}" data-kind="${kind}" data-face="${face}" data-row="${row}" data-col="${col}">`
+        : `<span>${esc(letter)}</span>`;
+      return `<div ${base}${editing ? ' draggable="true" title="Drag onto another sticker to swap letters"' : ''}>${content}</div>`;
+    }).join('')}</div>`
+  ).join('');
+}
+
 function refLabel(ref, kind, edgeLabels = speffzLabels('edge'), cornerLabels = speffzLabels('corner')) {
   return (kind === 'edge' ? edgeLabels : cornerLabels).get(refKey(ref)) || '?';
 }
 
 function renderBldCube() {
-  const edgeLabels = speffzLabels('edge'), cornerLabels = speffzLabels('corner');
+  const edgeLabels = bldEditorLabels('edge'), cornerLabels = bldEditorLabels('corner');
   $('bld-top-label').textContent = bldSettings.top;
   $('bld-front-label').textContent = bldSettings.front;
   $('bld-edge-buffer-label').textContent = refLabel(bldSettings.edgeBuffer, 'edge', edgeLabels, cornerLabels);
@@ -418,8 +670,9 @@ function renderBldCube() {
       const row = Math.floor(i / 3), col = i % 3, ref = stickerRef(face, row, col);
       const kind = stickerKind(ref), label = kind === 'center' ? face : refLabel(ref, kind, edgeLabels, cornerLabels);
       const selectedRef = ['edgeBuffer', 'edgeTarget', 'cornerBuffer', 'cornerTarget'].some(name =>
-        refKey(ref) === refKey(bldSettings[name]));
-      return `<span class="cube-sticker bld-cube-sticker${selectedRef ? ' selected' : ''}" data-face="${face}" data-row="${row}" data-col="${col}" style="--sticker:${faceColors[face]}" role="button" tabindex="0" aria-label="${label} ${kind} sticker on ${face} face">${label}</span>`;
+        refKey(ref) === refKey(bldSettings[name])) ||
+        (selectedBldRef && refKey(ref) === refKey(selectedBldRef));
+      return `<span class="cube-sticker bld-cube-sticker${selectedRef ? ' selected' : ''}" data-face="${face}" data-row="${row}" data-col="${col}" style="--sticker:${faceColors[face]}" role="button" tabindex="0" aria-label="${esc(label)} ${kind} sticker on ${face} face"><span class="bld-cube-letter">${esc(label)}</span></span>`;
     }).join('')}</div>`
   ).join('');
   const cube = $('bld-cube-object');
@@ -427,17 +680,26 @@ function renderBldCube() {
   cube.style.setProperty('--cube-size', '110px');
   cube.style.setProperty('--cube-half', '55px');
   cube.style.setProperty('--cube-order', '3');
+  updateBldLetterRotation();
   document.querySelectorAll('[data-bld-setting]').forEach(button =>
     button.classList.toggle('active', button.dataset.bldSetting === activeBldSetting));
   const prompts = {
     top: 'Click the center sticker of the face you hold on top.',
     front: 'Click the center sticker of the face you hold in front.',
-    edgeBuffer: 'Click either sticker of your edge buffer piece.',
+    edgeBuffer: 'Click the exact edge buffer sticker you use.',
     edgeTarget: 'Click the preferred edge sticker for cycle breaks.',
-    cornerBuffer: 'Click any sticker of your corner buffer piece.',
+    cornerBuffer: 'Click the exact corner buffer sticker you use.',
     cornerTarget: 'Click the preferred corner sticker for cycle breaks.',
+    editEdge: bldSettings.scheme === 'custom' && activeBldEditor === '2d'
+      ? 'Edit the edge letters directly in the 2D net.'
+      : 'Click an edge sticker to select it; double-click and drag it onto another edge to swap letters.',
+    editCorner: bldSettings.scheme === 'custom' && activeBldEditor === '2d'
+      ? 'Edit the corner letters directly in the 2D net.'
+      : 'Click a corner sticker to select it; double-click and drag it onto another corner to swap letters.',
   };
   $('bld-setting-help').textContent = prompts[activeBldSetting];
+  renderBldNet();
+  updateBldEditorUI();
 }
 
 function generateBldLetters(scr, kind) {
@@ -475,6 +737,64 @@ function generateBldLetters(scr, kind) {
   return output.join(' · ') || 'No targets';
 }
 
+function saveCustomStickerLetter(ref, kind, value) {
+  if (!stageBldStickerLetter(ref, kind, value)) return false;
+  return saveBldLetterDraft(kind);
+}
+
+function stageBldStickerLetter(ref, kind, value) {
+  const letter = String(value).trim();
+  if (letter && !/^[a-z]$/i.test(letter)) {
+    toast('Use one letter for each sticker.', 'bad');
+    renderBldCube();
+    return false;
+  }
+  startBldLetterDraft(kind);
+  bldLetterDrafts[kind].set(refLetterKey(ref), letter);
+  return true;
+}
+
+function saveBldLetterDraft(kind) {
+  const draft = bldLetterDrafts[kind];
+  if (!draft) return false;
+  const labels = imageSpeffzLabels(kind);
+  const seen = new Map();
+  for (const key of labels.keys()) {
+    const letter = String(draft.get(key) || '').trim();
+    if (!/^[a-z]$/i.test(letter)) {
+      toast(`Every ${kind} sticker needs one letter before saving.`, 'bad');
+      return false;
+    }
+    const normalized = letter.toLowerCase();
+    if (seen.has(normalized)) {
+      toast(`There is a problem: "${letter}" is repeated for ${kind}. Change one of the repeated letters before saving.`, 'bad');
+      return false;
+    }
+    seen.set(normalized, key);
+  }
+  const field = kind === 'edge' ? 'edgeLetters' : 'cornerLetters';
+  bldSettings[field] = Object.fromEntries([...labels.keys()].map(key => [key, draft.get(key)]));
+  bldLetterDrafts[kind] = null;
+  saveBldSettings();
+  renderBldCube();
+  toast(`${kind === 'edge' ? 'Edge' : 'Corner'} letters saved.`, 'good');
+  return true;
+}
+
+function swapBldDraftLetters(firstRef, secondRef, kind, saveImmediately = false) {
+  if (stickerKind(firstRef) !== kind || stickerKind(secondRef) !== kind ||
+    refKey(firstRef) === refKey(secondRef)) return false;
+  startBldLetterDraft(kind);
+  const draft = bldLetterDrafts[kind];
+  const firstKey = refLetterKey(firstRef), secondKey = refLetterKey(secondRef);
+  const firstLetter = draft.get(firstKey), secondLetter = draft.get(secondKey);
+  draft.set(firstKey, secondLetter);
+  draft.set(secondKey, firstLetter);
+  if (saveImmediately) return saveBldLetterDraft(kind);
+  renderBldCube();
+  return true;
+}
+
 function showBldMemo() {
   const scr = $('scr').textContent.trim();
   $('bld-memo-scramble').textContent = scr;
@@ -484,6 +804,17 @@ function showBldMemo() {
 }
 
 function selectBldSticker(ref) {
+  if (activeBldSetting === 'editEdge' || activeBldSetting === 'editCorner') {
+    const kind = activeBldSetting === 'editEdge' ? 'edge' : 'corner';
+    if (bldSettings.scheme !== 'custom') return;
+    if (stickerKind(ref) !== kind) {
+      toast(`Choose a ${kind} sticker.`, 'bad');
+      return;
+    }
+    selectedBldRef = ref;
+    renderBldCube();
+    return;
+  }
   if (activeBldSetting === 'top' || activeBldSetting === 'front') {
     if (stickerKind(ref) !== 'center') {
       toast('Choose a face center for cube orientation.', 'bad');
@@ -495,6 +826,10 @@ function selectBldSticker(ref) {
       return;
     }
     bldSettings[activeBldSetting] = ref.face;
+    if (!bldSettings.manualPositions && bldSettings.method !== 'custom') {
+      applyBldMethod(bldSettings.method);
+      return;
+    }
   } else {
     const expectedKind = activeBldSetting.startsWith('edge') ? 'edge' : 'corner';
     if (stickerKind(ref) !== expectedKind) {
@@ -502,6 +837,7 @@ function selectBldSticker(ref) {
       return;
     }
     bldSettings[activeBldSetting] = ref;
+    bldSettings.manualPositions = true;
   }
   saveBldSettings();
   renderBldCube();
@@ -510,9 +846,97 @@ function selectBldSticker(ref) {
 document.querySelectorAll('[data-bld-setting]').forEach(button => {
   button.onclick = () => {
     activeBldSetting = button.dataset.bldSetting;
+    if (activeBldSetting.startsWith('edge')) activeBldLetterKind = 'edge';
+    if (activeBldSetting.startsWith('corner')) activeBldLetterKind = 'corner';
     renderBldCube();
   };
 });
+document.querySelectorAll('[data-bld-letter-kind]').forEach(button => {
+  button.onclick = () => {
+    activeBldLetterKind = button.dataset.bldLetterKind;
+    activeBldSetting = activeBldLetterKind === 'edge' ? 'editEdge' : 'editCorner';
+    selectedBldRef = null;
+    renderBldCube();
+  };
+});
+document.querySelectorAll('[data-bld-editor]').forEach(button => {
+  button.onclick = () => {
+    activeBldEditor = button.dataset.bldEditor;
+    if (activeBldEditor === '2d' && bldSettings.scheme === 'custom') {
+      activeBldSetting = activeBldLetterKind === 'edge' ? 'editEdge' : 'editCorner';
+      selectedBldRef = null;
+    }
+    renderBldCube();
+  };
+});
+$('bld-method').onchange = e => applyBldMethod(e.target.value);
+$('bld-scheme').onchange = e => {
+  bldSettings.scheme = e.target.value;
+  if (bldSettings.scheme === 'custom') {
+    ensureCustomLetters();
+    activeBldSetting = activeBldLetterKind === 'edge' ? 'editEdge' : 'editCorner';
+  } else if (activeBldSetting === 'editEdge' || activeBldSetting === 'editCorner') {
+    activeBldSetting = 'top';
+    activeBldEditor = '3d';
+  }
+  selectedBldRef = null;
+  saveBldSettings();
+  renderBldCube();
+};
+$('bld-save-letter').onclick = () => {
+  if (selectedBldRef) saveCustomStickerLetter(selectedBldRef, activeBldLetterKind, $('bld-letter-input').value);
+};
+$('bld-letter-input').onkeydown = e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    $('bld-save-letter').click();
+  }
+};
+$('bld-net').onchange = e => {
+  const input = e.target.closest('.bld-net-letter');
+  if (!input) return;
+  const ref = stickerRef(input.dataset.face, +input.dataset.row, +input.dataset.col);
+  stageBldStickerLetter(ref, input.dataset.kind, input.value);
+};
+$('bld-net').oninput = e => {
+  const input = e.target.closest('.bld-net-letter');
+  if (!input) return;
+  stageBldStickerLetter(stickerRef(input.dataset.face, +input.dataset.row, +input.dataset.col), input.dataset.kind, input.value);
+};
+$('bld-net').ondragstart = e => {
+  const cell = e.target.closest('.bld-net-cell[draggable="true"]');
+  if (!cell) return;
+  e.dataTransfer.setData('text/plain', JSON.stringify({
+    face: cell.dataset.face, row: +cell.dataset.row, col: +cell.dataset.col, kind: cell.dataset.kind,
+  }));
+  e.dataTransfer.effectAllowed = 'move';
+};
+$('bld-net').ondragover = e => {
+  if (e.target.closest('.bld-net-cell[draggable="true"]')) e.preventDefault();
+};
+$('bld-net').ondrop = e => {
+  const target = e.target.closest('.bld-net-cell[draggable="true"]');
+  if (!target) return;
+  e.preventDefault();
+  let sourceData;
+  try {
+    sourceData = JSON.parse(e.dataTransfer.getData('text/plain') || 'null');
+  } catch {
+    return;
+  }
+  if (!sourceData || sourceData.kind !== target.dataset.kind) return;
+  swapBldDraftLetters(
+    stickerRef(sourceData.face, sourceData.row, sourceData.col),
+    stickerRef(target.dataset.face, +target.dataset.row, +target.dataset.col),
+    sourceData.kind
+  );
+};
+$('bld-save-net-letters').onclick = () => saveBldLetterDraft(activeBldLetterKind);
+$('bld-net').onclick = e => {
+  if (e.target.closest('.bld-net-letter') || activeBldSetting === 'editEdge' || activeBldSetting === 'editCorner') return;
+  const cell = e.target.closest('.bld-net-cell[data-face]');
+  if (cell) selectBldSticker(stickerRef(cell.dataset.face, +cell.dataset.row, +cell.dataset.col));
+};
 $('bld-cube-stage').onclick = e => {
   if (performance.now() < suppressBldClickUntil) return;
   const sticker = e.target.closest('.bld-cube-sticker');

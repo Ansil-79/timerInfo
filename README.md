@@ -2,7 +2,7 @@
 
 Time your cube solves in the browser and keep your solve history in a local SQLite database.
 The timer supports 2×2, 3×3, 3×3 Blind, 3×3 OH, and 4×4 modes; the 3×3 variants share the 3×3 scramble generator and are tracked in separate sessions.
-For 3×3 Blind, use **Show BLD letters** to see Speffz edge and corner targets for the current scramble. Configure your top/front orientation, buffers, and preferred cycle-break targets in **Settings**; these preferences are saved in the browser.
+For 3×3 Blind, use **Show BLD letters** to see edge and corner targets for the current scramble. **Settings** includes Old Pochmann, M2/Old Pochmann, and 3-style presets, plus configurable buffers and cycle-break targets. The standard color orientation is white on U, green on F, and red on R. The 2D tab previews both edge and corner letters in the default Speffz layout; choose custom letters to edit your own lettering on the 3D cube or 2D net. In the 3D editor, double-click and drag an edge or corner sticker onto another of the same type to swap and save their letters. In the 2D editor, drag stickers to swap, then save the set together; duplicate letters are reported when saving. Preferences are saved in the browser.
 
 ## One-time setup
 
