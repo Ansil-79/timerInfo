@@ -375,6 +375,44 @@ h2 {
 .face-L { transform: rotateY(-90deg) translateZ(var(--cube-half)); }
 .face-U { transform: rotateX(-90deg) translateZ(var(--cube-half)); }
 .face-D { transform: rotateX(90deg) translateZ(var(--cube-half)); }
+.bld-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(230px, 1fr) minmax(230px, 360px);
+  gap: 24px;
+  align-items: center;
+  margin-top: 20px;
+}
+.bld-settings-controls { display: grid; gap: 16px; }
+.bld-setting-group { display: grid; gap: 8px; }
+.bld-setting-group h3, .bld-memo-groups h3 { margin: 0; }
+.bld-setting { text-align: left; }
+.bld-setting.active { border-color: var(--accent); outline: 2px solid rgba(82, 109, 229, 0.24); }
+.bld-setting b { float: right; }
+.bld-cube-stage {
+  width: min(100%, 220px);
+  height: 180px;
+  margin: 0 auto;
+  perspective: 760px;
+}
+.bld-cube-stage .cube-3d { --cube-size: 110px; --cube-half: 55px; --cube-order: 3; }
+.bld-cube-sticker {
+  display: grid;
+  place-items: center;
+  color: #000;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+}
+.bld-cube-sticker:hover, .bld-cube-sticker.selected { outline: 3px solid var(--accent); outline-offset: -2px; }
+.bld-memo-dialog { width: min(620px, calc(100% - 32px)); }
+.bld-memo-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bld-letters { min-height: 1.5em; margin: 10px 0 0; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.12em; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .bld-settings-layout { grid-template-columns: 1fr; }
+  .bld-cube-stage { grid-row: 1; }
+  .bld-memo-groups { grid-template-columns: 1fr; }
+}
 .scramble-dialog { width: min(720px, calc(100% - 32px)); }
 .scramble-dialog svg { display: block; width: 100%; max-height: 70vh; height: auto; }
 .cube-3d-dialog { width: min(440px, calc(100% - 32px)); }
@@ -720,6 +758,7 @@ dialog::backdrop { background: rgba(3, 8, 24, 0.6); backdrop-filter: blur(4px); 
   .scramble-preview { width: 154px; }
   .cube-preview { width: 154px; }
   .cube-3d-stage { width: 154px; height: 136px; }
+  .bld-cube-stage { width: min(100%, 220px); height: 180px; }
   .cube-3d-large-stage { width: min(330px, calc(100vw - 64px)); height: 300px; }
   .solve-cube-stage { width: 150px; height: 136px; }
   .solve-cube-loader { width: 130px; height: 130px; }
@@ -746,6 +785,7 @@ dialog::backdrop { background: rgba(3, 8, 24, 0.6); backdrop-filter: blur(4px); 
   .seg button { padding: 5px 9px; }
   .scramble-preview, .cube-preview { width: 136px; }
   .cube-3d-stage { width: 136px; height: 126px; }
+  .bld-cube-stage { width: min(100%, 220px); height: 180px; }
   .preview-picker { width: 160px; }
   .cube-3d-large-stage { width: min(300px, calc(100vw - 48px)); height: 270px; }
 }

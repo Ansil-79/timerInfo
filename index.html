@@ -18,6 +18,7 @@
       <button class="tab" role="tab" data-view="stats" aria-selected="false">Stats</button>
       <button class="tab" role="tab" data-view="solves" aria-selected="false">Solves</button>
       <button class="tab" role="tab" data-view="data" aria-selected="false">Data</button>
+      <button class="tab" role="tab" data-view="settings" aria-selected="false">Settings</button>
     </nav>
     <div class="bar-right">
       <span id="sync" class="sync">Loading…</span>
@@ -34,10 +35,13 @@
         <select id="mode" aria-label="Cube type">
           <option value="2x2">2×2</option>
           <option value="3x3" selected>3×3</option>
+          <option value="3x3 Blind">3×3 Blind</option>
+          <option value="3x3 OH">3×3 OH</option>
           <option value="4x4">4×4</option>
         </select>
         <div class="scramble-copy">
           <div id="scr" class="scramble"></div>
+          <button id="bld-memo-button" class="small" type="button" hidden>Show BLD letters</button>
           <button id="new-scr" class="small">New scramble</button>
         </div>
         <div class="preview-picker">
@@ -185,6 +189,36 @@
         <div id="files-list" style="margin-top:8px"></div>
       </div>
     </section>
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings">
+      <div class="panel">
+        <h2>3×3 Blind settings</h2>
+        <p class="hint">Speffz letters are shown on the cube. Drag to rotate it, then choose a setting and click a sticker. For top/front, click the center sticker of a face. Choose the exact buffer sticker you use, since its orientation affects the memo.</p>
+        <div class="bld-settings-layout">
+          <div class="bld-settings-controls">
+            <div class="bld-setting-group">
+              <h3>Cube orientation</h3>
+              <button type="button" class="bld-setting" data-bld-setting="top">Top face: <b id="bld-top-label">U</b></button>
+              <button type="button" class="bld-setting" data-bld-setting="front">Front face: <b id="bld-front-label">F</b></button>
+            </div>
+            <div class="bld-setting-group">
+              <h3>Edges</h3>
+              <button type="button" class="bld-setting" data-bld-setting="edgeBuffer">Buffer: <b id="bld-edge-buffer-label">U</b></button>
+              <button type="button" class="bld-setting" data-bld-setting="edgeTarget">Cycle-break target: <b id="bld-edge-target-label">A</b></button>
+            </div>
+            <div class="bld-setting-group">
+              <h3>Corners</h3>
+              <button type="button" class="bld-setting" data-bld-setting="cornerBuffer">Buffer: <b id="bld-corner-buffer-label">C</b></button>
+              <button type="button" class="bld-setting" data-bld-setting="cornerTarget">Cycle-break target: <b id="bld-corner-target-label">A</b></button>
+            </div>
+            <p id="bld-setting-help" class="hint" aria-live="polite">Choose a setting, then click the cube.</p>
+          </div>
+          <div id="bld-cube-stage" class="cube-3d-stage bld-cube-stage" tabindex="0" aria-label="Interactive Speffz settings cube. Drag to rotate.">
+            <div id="bld-cube-object" class="cube-3d"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <dialog id="scramble-dialog" class="scramble-dialog" aria-labelledby="scramble-dialog-title">
@@ -203,6 +237,25 @@
     <p class="hint center">Drag to rotate freely in 3D. Use the arrow keys; Shift + Left/Right or Q/E rolls the cube.</p>
     <div id="cube-3d-large-stage" class="cube-3d-large-stage" role="img" aria-label="Rotatable enlarged 3D scramble preview." tabindex="0">
       <div id="cube-3d-large-object" class="cube-3d" aria-hidden="true"></div>
+    </div>
+  </dialog>
+
+  <dialog id="bld-memo-dialog" class="bld-memo-dialog" aria-labelledby="bld-memo-title">
+    <div class="dialog-head">
+      <h2 id="bld-memo-title">BLD memo letters</h2>
+      <button id="close-bld-memo" class="small" type="button">Close</button>
+    </div>
+    <p id="bld-memo-scramble" class="scramble"></p>
+    <p class="hint">Targets are shown in trace order; · separates separate cycles.</p>
+    <div class="bld-memo-groups">
+      <section class="panel">
+        <h3>Edges</h3>
+        <p id="bld-edge-letters" class="bld-letters"></p>
+      </section>
+      <section class="panel">
+        <h3>Corners</h3>
+        <p id="bld-corner-letters" class="bld-letters"></p>
+      </section>
     </div>
   </dialog>
 

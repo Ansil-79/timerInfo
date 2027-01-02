@@ -99,6 +99,7 @@ const faceletPosition = (face, row, col, size) => {
   if (face === 'R') return [edge, -r, -c];
   return [-edge, -r, c];
 };
+const faceNormals = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] };
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalizeQuaternion = q => {
@@ -143,37 +144,41 @@ const quaternionBetween = (from, to) => {
   return normalizeQuaternion([...axis, 1 + alignment]);
 };
 const stickerKey = (pos, normal) => `${pos.join(',')}:${normal.join(',')}`;
+const turnVector = (vector, axis, direction) => {
+  const perpendicular = direction > 0 ? cross(axis, vector) : cross(vector, axis);
+  return perpendicular.map((n, i) => n + axis[i] * dot(axis, vector));
+};
 
-function renderCubePreview(scr, mode) {
-  const size = mode === '2x2' ? 2 : mode === '4x4' ? 4 : 3;
-  const cell = size === 2 ? 20 : size === 3 ? 16 : 12, gap = 2;
-  const faceSize = size * cell + (size - 1) * gap, step = faceSize + gap;
-  const faceNet = { U: [step, 0], L: [0, step], F: [step, step], R: [step * 2, step], B: [step * 3, step], D: [step, step * 2] };
-  const stickers = [];
-  const normals = { U: [0, 1, 0], D: [0, -1, 0], F: [0, 0, 1], B: [0, 0, -1], R: [1, 0, 0], L: [-1, 0, 0] };
-  for (const face of Object.keys(normals)) {
-    for (let row = 0; row < size; row++) for (let col = 0; col < size; col++) {
-      stickers.push({ pos: faceletPosition(face, row, col, size), normal: [...normals[face]], color: faceColors[face] });
-    }
-  }
-
-  const turn = (vector, axis, direction) => {
-    const perpendicular = direction > 0 ? cross(axis, vector) : cross(vector, axis);
-    return perpendicular.map((n, i) => n + axis[i] * dot(axis, vector));
-  };
-  for (const move of scr.split(' ')) {
-    const face = move[0], axis = normals[face];
+function scrambleStickerState(scr, size = 3) {
+  const stickers = Object.keys(faceNormals).flatMap(face =>
+    Array.from({ length: size * size }, (_, i) => {
+      const row = Math.floor(i / size), col = i % size;
+      const pos = faceletPosition(face, row, col, size), normal = [...faceNormals[face]];
+      return { id: stickerKey(pos, normal), pos, normal, color: faceColors[face] };
+    })
+  );
+  for (const move of scr.split(' ').filter(Boolean)) {
+    const axis = faceNormals[move[0]];
     if (!axis) continue;
     const count = move.endsWith('2') ? 2 : 1;
     const direction = move.endsWith("'") ? 1 : -1;
     const layer = move[1] === 'w' ? size - 3 : size - 1;
     for (let i = 0; i < count; i++) {
       for (const sticker of stickers) if (dot(sticker.pos, axis) >= layer) {
-        sticker.pos = turn(sticker.pos, axis, direction);
-        sticker.normal = turn(sticker.normal, axis, direction);
+        sticker.pos = turnVector(sticker.pos, axis, direction);
+        sticker.normal = turnVector(sticker.normal, axis, direction);
       }
     }
   }
+  return stickers;
+}
+
+function renderCubePreview(scr, mode) {
+  const size = mode === '2x2' ? 2 : mode === '4x4' ? 4 : 3;
+  const cell = size === 2 ? 20 : size === 3 ? 16 : 12, gap = 2;
+  const faceSize = size * cell + (size - 1) * gap, step = faceSize + gap;
+  const faceNet = { U: [step, 0], L: [0, step], F: [step, step], R: [step * 2, step], B: [step * 3, step], D: [step, step * 2] };
+  const stickers = scrambleStickerState(scr, size), normals = faceNormals;
 
   const byPosition = new Map(stickers.map(s => [stickerKey(s.pos, s.normal), s.color]));
   const cubeMarkup = Object.keys(normals).map(face =>
@@ -211,7 +216,9 @@ function renderCubePreview(scr, mode) {
 
 const cubeStage = $('cube-3d-stage');
 const largeCubeStage = $('cube-3d-large-stage');
+const bldCubeStage = $('bld-cube-stage');
 let cubeDrag = null, suppressCubeClickUntil = 0;
+let suppressBldClickUntil = 0;
 function updateCubeRotation() {
   cubeOrientation = normalizeQuaternion(cubeOrientation);
   const w = Math.max(-1, Math.min(1, cubeOrientation[3]));
@@ -220,7 +227,7 @@ function updateCubeRotation() {
   const axis = sine < 1e-8
     ? [0, 1, 0]
     : cubeOrientation.slice(0, 3).map(n => n / sine);
-  for (const id of ['cube-3d-object', 'cube-3d-large-object']) {
+  for (const id of ['cube-3d-object', 'cube-3d-large-object', 'bld-cube-object']) {
     const cube = $(id);
     if (!cube) continue;
     axis.forEach((value, i) => cube.style.setProperty(`--cube-axis-${['x', 'y', 'z'][i]}`, value));
@@ -233,15 +240,20 @@ function bindCubeRotation(stage, isPreview = false) {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
       point: trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY),
       moved: false,
+      sticker: stage === bldCubeStage ? e.target.closest('.bld-cube-sticker') : null,
     };
     stage.setPointerCapture(e.pointerId);
   };
   stage.onpointermove = e => {
     if (!cubeDrag || cubeDrag.id !== e.pointerId) return;
-    const dx = e.clientX - cubeDrag.x, dy = e.clientY - cubeDrag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 2) cubeDrag.moved = true;
+    if (!cubeDrag.moved) {
+      if (Math.hypot(e.clientX - cubeDrag.startX, e.clientY - cubeDrag.startY) <= 5) return;
+      cubeDrag.moved = true;
+    }
     const point = trackballPoint(stage.getBoundingClientRect(), e.clientX, e.clientY);
     cubeOrientation = normalizeQuaternion(multiplyQuaternions(quaternionBetween(cubeDrag.point, point), cubeOrientation));
     cubeDrag.point = point;
@@ -249,10 +261,16 @@ function bindCubeRotation(stage, isPreview = false) {
     cubeDrag.y = e.clientY;
     updateCubeRotation();
   };
-  stage.onpointerup = stage.onpointercancel = () => {
+  stage.onpointerup = () => {
+    const drag = cubeDrag;
+    if (stage === bldCubeStage && drag && !drag.moved && drag.sticker) {
+      selectBldSticker(stickerRef(drag.sticker.dataset.face, +drag.sticker.dataset.row, +drag.sticker.dataset.col));
+    }
     if (isPreview && cubeDrag && cubeDrag.moved) suppressCubeClickUntil = performance.now() + 250;
+    if (stage === bldCubeStage && cubeDrag && cubeDrag.moved) suppressBldClickUntil = performance.now() + 250;
     cubeDrag = null;
   };
+  stage.onpointercancel = () => { cubeDrag = null };
   stage.onkeydown = e => {
     const turns = {
       ArrowUp: [[1, 0, 0], 10],
@@ -271,6 +289,7 @@ function bindCubeRotation(stage, isPreview = false) {
 }
 bindCubeRotation(cubeStage, true);
 bindCubeRotation(largeCubeStage);
+bindCubeRotation(bldCubeStage);
 const cubeDialog = $('cube-3d-dialog');
 cubeStage.onclick = () => {
   if (performance.now() < suppressCubeClickUntil) return;
@@ -285,6 +304,7 @@ const newScramble = () => {
   $('scr').textContent = scr;
   renderCubePreview(scr, mode);
   updatePreviewMode();
+  $('bld-memo-button').hidden = mode !== '3x3 Blind';
 };
 $('mode').onchange = () => {
   if (state === 'hold' || state === 'ready' || state === 'run') {
@@ -300,6 +320,213 @@ function updatePreviewMode() {
   $('cube-preview').hidden = !is3d;
   $('scramble-preview').hidden = is3d;
 }
+
+// ---------- Blind memo ----------
+const BLD_SETTINGS_KEY = 'cube-bld-settings';
+const SPEFFZ_FACE_ORDER = ['U', 'L', 'F', 'R', 'B', 'D'];
+const SPEFFZ_CORNERS = [[0, 0], [0, 2], [2, 2], [2, 0]];
+const SPEFFZ_EDGES = [[0, 1], [1, 2], [2, 1], [1, 0]];
+const stickerRef = (face, row, col) => ({ face, row, col });
+const refKey = ref => stickerKey(faceletPosition(ref.face, ref.row, ref.col, 3), faceNormals[ref.face]);
+const makeBldDefaults = () => ({
+  top: 'U',
+  front: 'F',
+  edgeBuffer: stickerRef('D', 0, 1),
+  edgeTarget: stickerRef('U', 0, 1),
+  cornerBuffer: stickerRef('U', 2, 2),
+  cornerTarget: stickerRef('U', 0, 0),
+});
+let bldSettings = makeBldDefaults();
+let activeBldSetting = 'top';
+
+function validBldSettings(value) {
+  const faces = Object.keys(faceNormals);
+  const validRef = ref => ref && faces.includes(ref.face) &&
+    Number.isInteger(ref.row) && ref.row >= 0 && ref.row < 3 &&
+    Number.isInteger(ref.col) && ref.col >= 0 && ref.col < 3;
+  return value && faces.includes(value.top) && faces.includes(value.front) &&
+    dot(faceNormals[value.top], faceNormals[value.front]) === 0 &&
+    validRef(value.edgeBuffer) && validRef(value.edgeTarget) &&
+    validRef(value.cornerBuffer) && validRef(value.cornerTarget) &&
+    stickerKind(value.edgeBuffer) === 'edge' && stickerKind(value.edgeTarget) === 'edge' &&
+    stickerKind(value.cornerBuffer) === 'corner' && stickerKind(value.cornerTarget) === 'corner';
+}
+
+function loadBldSettings() {
+  try {
+    const saved = localStorage.getItem(BLD_SETTINGS_KEY);
+    if (!saved) return;
+    const parsed = JSON.parse(saved);
+    if (!validBldSettings(parsed)) throw new Error('Stored settings are invalid');
+    bldSettings = parsed;
+  } catch (error) {
+    console.error('Could not load BLD settings:', error);
+    toast('Could not load BLD settings; using defaults.', 'bad');
+  }
+}
+
+function saveBldSettings() {
+  try {
+    localStorage.setItem(BLD_SETTINGS_KEY, JSON.stringify(bldSettings));
+  } catch (error) {
+    console.error('Could not save BLD settings:', error);
+    toast('Could not save BLD settings: ' + error.message, 'bad');
+  }
+}
+
+function stickerKind(ref) {
+  const zeros = faceletPosition(ref.face, ref.row, ref.col, 3).filter(n => n === 0).length;
+  return zeros === 0 ? 'corner' : zeros === 1 ? 'edge' : 'center';
+}
+
+function speffzLabels(kind) {
+  const canonicalLabels = new Map(), positions = kind === 'edge' ? SPEFFZ_EDGES : SPEFFZ_CORNERS;
+  let letter = 0;
+  for (const face of SPEFFZ_FACE_ORDER) {
+    for (const [row, col] of positions) {
+      canonicalLabels.set(stickerKey(faceletPosition(face, row, col, 3), faceNormals[face]), String.fromCharCode(65 + letter++));
+    }
+  }
+  const up = faceNormals[bldSettings.top], forward = faceNormals[bldSettings.front], right = cross(up, forward);
+  const toCanonical = vector => [dot(vector, right), dot(vector, up), dot(vector, forward)];
+  const labels = new Map();
+  for (const face of Object.keys(faceNormals)) {
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
+      const position = faceletPosition(face, row, col, 3), normal = faceNormals[face];
+      const canonicalKey = stickerKey(toCanonical(position), toCanonical(normal));
+      const label = canonicalLabels.get(canonicalKey);
+      if (label) labels.set(stickerKey(position, normal), label);
+    }
+  }
+  return labels;
+}
+
+function refLabel(ref, kind, edgeLabels = speffzLabels('edge'), cornerLabels = speffzLabels('corner')) {
+  return (kind === 'edge' ? edgeLabels : cornerLabels).get(refKey(ref)) || '?';
+}
+
+function renderBldCube() {
+  const edgeLabels = speffzLabels('edge'), cornerLabels = speffzLabels('corner');
+  $('bld-top-label').textContent = bldSettings.top;
+  $('bld-front-label').textContent = bldSettings.front;
+  $('bld-edge-buffer-label').textContent = refLabel(bldSettings.edgeBuffer, 'edge', edgeLabels, cornerLabels);
+  $('bld-edge-target-label').textContent = refLabel(bldSettings.edgeTarget, 'edge', edgeLabels, cornerLabels);
+  $('bld-corner-buffer-label').textContent = refLabel(bldSettings.cornerBuffer, 'corner', edgeLabels, cornerLabels);
+  $('bld-corner-target-label').textContent = refLabel(bldSettings.cornerTarget, 'corner', edgeLabels, cornerLabels);
+  const markup = Object.keys(faceNormals).map(face =>
+    `<div class="cube-face face-${face}">${Array.from({ length: 9 }, (_, i) => {
+      const row = Math.floor(i / 3), col = i % 3, ref = stickerRef(face, row, col);
+      const kind = stickerKind(ref), label = kind === 'center' ? face : refLabel(ref, kind, edgeLabels, cornerLabels);
+      const selectedRef = ['edgeBuffer', 'edgeTarget', 'cornerBuffer', 'cornerTarget'].some(name =>
+        refKey(ref) === refKey(bldSettings[name]));
+      return `<span class="cube-sticker bld-cube-sticker${selectedRef ? ' selected' : ''}" data-face="${face}" data-row="${row}" data-col="${col}" style="--sticker:${faceColors[face]}" role="button" tabindex="0" aria-label="${label} ${kind} sticker on ${face} face">${label}</span>`;
+    }).join('')}</div>`
+  ).join('');
+  const cube = $('bld-cube-object');
+  cube.innerHTML = markup;
+  cube.style.setProperty('--cube-size', '110px');
+  cube.style.setProperty('--cube-half', '55px');
+  cube.style.setProperty('--cube-order', '3');
+  document.querySelectorAll('[data-bld-setting]').forEach(button =>
+    button.classList.toggle('active', button.dataset.bldSetting === activeBldSetting));
+  const prompts = {
+    top: 'Click the center sticker of the face you hold on top.',
+    front: 'Click the center sticker of the face you hold in front.',
+    edgeBuffer: 'Click either sticker of your edge buffer piece.',
+    edgeTarget: 'Click the preferred edge sticker for cycle breaks.',
+    cornerBuffer: 'Click any sticker of your corner buffer piece.',
+    cornerTarget: 'Click the preferred corner sticker for cycle breaks.',
+  };
+  $('bld-setting-help').textContent = prompts[activeBldSetting];
+}
+
+function generateBldLetters(scr, kind) {
+  const labels = speffzLabels(kind);
+  const stickerState = scrambleStickerState(scr, 3);
+  const permutation = new Map(stickerState.map(sticker => [sticker.id, stickerKey(sticker.pos, sticker.normal)]));
+  const locations = [...labels.keys()].sort((a, b) => labels.get(a).localeCompare(labels.get(b)));
+  const pieceKey = location => location.split(':')[0];
+  const buffer = refKey(bldSettings[kind === 'edge' ? 'edgeBuffer' : 'cornerBuffer']);
+  const preferredTarget = refKey(bldSettings[kind === 'edge' ? 'edgeTarget' : 'cornerTarget']);
+  const cycleFrom = start => {
+    const cycle = [], seen = new Set();
+    let current = start;
+    while (!seen.has(current)) {
+      seen.add(current);
+      cycle.push(current);
+      current = permutation.get(current);
+    }
+    return cycle;
+  };
+  const visitedPieces = new Set(), output = [];
+  const bufferCycle = cycleFrom(buffer);
+  if (bufferCycle.length > 1) {
+    bufferCycle.forEach(location => visitedPieces.add(pieceKey(location)));
+    output.push(bufferCycle.slice(1).map(location => labels.get(location)).join(' '));
+  }
+  for (const location of locations) {
+    if (visitedPieces.has(pieceKey(location)) || permutation.get(location) === location) continue;
+    let cycle = cycleFrom(location);
+    const cyclePieces = new Set(cycle.map(pieceKey));
+    if (cyclePieces.has(pieceKey(preferredTarget))) cycle = cycleFrom(preferredTarget);
+    cycle.forEach(item => visitedPieces.add(pieceKey(item)));
+    output.push(cycle.map(item => labels.get(item)).join(' '));
+  }
+  return output.join(' · ') || 'No targets';
+}
+
+function showBldMemo() {
+  const scr = $('scr').textContent.trim();
+  $('bld-memo-scramble').textContent = scr;
+  $('bld-edge-letters').textContent = generateBldLetters(scr, 'edge');
+  $('bld-corner-letters').textContent = generateBldLetters(scr, 'corner');
+  $('bld-memo-dialog').showModal();
+}
+
+function selectBldSticker(ref) {
+  if (activeBldSetting === 'top' || activeBldSetting === 'front') {
+    if (stickerKind(ref) !== 'center') {
+      toast('Choose a face center for cube orientation.', 'bad');
+      return;
+    }
+    const otherFace = bldSettings[activeBldSetting === 'top' ? 'front' : 'top'];
+    if (dot(faceNormals[ref.face], faceNormals[otherFace]) !== 0) {
+      toast('Top and front faces must be adjacent.', 'bad');
+      return;
+    }
+    bldSettings[activeBldSetting] = ref.face;
+  } else {
+    const expectedKind = activeBldSetting.startsWith('edge') ? 'edge' : 'corner';
+    if (stickerKind(ref) !== expectedKind) {
+      toast(`Choose a ${expectedKind} sticker.`, 'bad');
+      return;
+    }
+    bldSettings[activeBldSetting] = ref;
+  }
+  saveBldSettings();
+  renderBldCube();
+}
+
+document.querySelectorAll('[data-bld-setting]').forEach(button => {
+  button.onclick = () => {
+    activeBldSetting = button.dataset.bldSetting;
+    renderBldCube();
+  };
+});
+$('bld-cube-stage').onclick = e => {
+  if (performance.now() < suppressBldClickUntil) return;
+  const sticker = e.target.closest('.bld-cube-sticker');
+  if (sticker) selectBldSticker(stickerRef(sticker.dataset.face, +sticker.dataset.row, +sticker.dataset.col));
+};
+$('bld-cube-stage').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const sticker = e.target.closest('.bld-cube-sticker');
+  if (!sticker) return;
+  e.preventDefault();
+  sticker.click();
+});
+$('bld-memo-button').onclick = showBldMemo;
+$('close-bld-memo').onclick = () => $('bld-memo-dialog').close();
 
 const previewDialog = $('scramble-dialog');
 $('scramble-preview').onclick = () => {
@@ -825,7 +1052,7 @@ function renderStats() {
 // ---------- Sessions ----------
 function sessions() {
   const cur = $('ses').value || 'All';
-  const names = [...new Set(['All', '2x2', '3x3', '4x4', ...solves.map(x => x.s).filter(Boolean)])];
+  const names = [...new Set(['All', '2x2', '3x3', '3x3 Blind', '3x3 OH', '4x4', ...solves.map(x => x.s).filter(Boolean)])];
   $('ses').replaceChildren(...names.map(n => new Option(n)));
   $('ses').value = names.includes(cur) ? cur : 'All';
 }
@@ -853,11 +1080,13 @@ let savedTheme = 'light';
 try { savedTheme = localStorage.getItem('cube-theme') || 'light' } catch { }
 setTheme(savedTheme, false);
 
+loadBldSettings();
+renderBldCube();
 newScramble();
 sessions();
 setSync('loading');
 const startView = location.hash.slice(1);
-go(['timer', 'stats', 'solves', 'data'].includes(startView) ? startView : 'timer');
+go(['timer', 'stats', 'solves', 'data', 'settings'].includes(startView) ? startView : 'timer');
 
 fetch('/solves')
   .then(async r => {
