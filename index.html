@@ -193,7 +193,24 @@
     <section class="view" id="view-settings">
       <div class="panel">
         <h2>3×3 Blind settings</h2>
-        <p class="hint">Speffz letters are shown on the cube. Drag to rotate it, then choose a setting and click a sticker. For top/front, click the center sticker of a face. Choose the exact buffer sticker you use, since its orientation affects the memo.</p>
+        <p class="hint">The color and Speffz layout match the edge and corner diagrams you shared. Choose your method and lettering, then adjust any preset to your preference.</p>
+        <div class="bld-preferences">
+          <label>BLD method
+            <select id="bld-method">
+              <option value="op">Old Pochmann edges + corners</option>
+              <option value="m2op">M2 edges + Old Pochmann corners</option>
+              <option value="three-style">3-style edges + corners</option>
+              <option value="custom">Other / custom method</option>
+            </select>
+          </label>
+          <label>Letter scheme
+            <select id="bld-scheme">
+              <option value="speffz">Image layout (Speffz)</option>
+              <option value="custom">My custom letters</option>
+            </select>
+          </label>
+          <p id="bld-method-note" class="hint bld-method-note" aria-live="polite"></p>
+        </div>
         <div class="bld-settings-layout">
           <div class="bld-settings-controls">
             <div class="bld-setting-group">
@@ -211,10 +228,32 @@
               <button type="button" class="bld-setting" data-bld-setting="cornerBuffer">Buffer: <b id="bld-corner-buffer-label">C</b></button>
               <button type="button" class="bld-setting" data-bld-setting="cornerTarget">Cycle-break target: <b id="bld-corner-target-label">A</b></button>
             </div>
-            <p id="bld-setting-help" class="hint" aria-live="polite">Choose a setting, then click the cube.</p>
+            <p id="bld-setting-help" class="hint" aria-live="polite">Choose a setting, then click a sticker.</p>
           </div>
-          <div id="bld-cube-stage" class="cube-3d-stage bld-cube-stage" tabindex="0" aria-label="Interactive Speffz settings cube. Drag to rotate.">
-            <div id="bld-cube-object" class="cube-3d"></div>
+          <div class="bld-letter-editor">
+            <div id="bld-editor-tabs" class="seg" hidden>
+              <button type="button" class="active" data-bld-editor="3d">3D cube</button>
+              <button type="button" data-bld-editor="2d">2D net</button>
+            </div>
+            <div id="bld-letter-categories" class="seg" hidden>
+              <button type="button" class="active" data-bld-letter-kind="edge">Edit edges</button>
+              <button type="button" data-bld-letter-kind="corner">Edit corners</button>
+            </div>
+            <div id="bld-editor-3d">
+              <div id="bld-cube-stage" class="cube-3d-stage bld-cube-stage" tabindex="0" aria-label="Interactive Speffz settings cube. Drag to rotate.">
+                <div id="bld-cube-object" class="cube-3d"></div>
+              </div>
+              <div id="bld-3d-letter-form" class="bld-3d-letter-form" hidden>
+                <label for="bld-letter-input">Selected sticker letter</label>
+                <input id="bld-letter-input" type="text" maxlength="1" autocomplete="off" disabled>
+                <button id="bld-save-letter" type="button" class="small" disabled>Save letter</button>
+              </div>
+            </div>
+            <div id="bld-editor-2d" hidden>
+              <div id="bld-net" class="bld-net" aria-label="Editable 2D cube lettering net"></div>
+              <button id="bld-save-net-letters" type="button" class="small">Save letters</button>
+            </div>
+            <p id="bld-letter-help" class="hint" hidden>Select an edge or corner sticker on the 3D cube, enter its letter, and save.</p>
           </div>
         </div>
       </div>
