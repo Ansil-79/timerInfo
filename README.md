@@ -1,6 +1,8 @@
 # Cube Timer
 
 Time your cube solves in the browser and keep your solve history in a local SQLite database.
+The timer supports 2×2, 3×3, 3×3 Blind, 3×3 OH, and 4×4 modes; the 3×3 variants share the 3×3 scramble generator and are tracked in separate sessions.
+For 3×3 Blind, use **Show BLD letters** to see Speffz edge and corner targets for the current scramble. Configure your top/front orientation, buffers, and preferred cycle-break targets in **Settings**; these preferences are saved in the browser.
 
 ## One-time setup
 
